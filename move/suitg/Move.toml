@@ -1,0 +1,13 @@
+[package]
+name = "suitg"
+edition = "2024"
+
+# DeepBook v3 core at the commit that recorded testnet v21
+# (published-at 0x4b1c2a827983d8fa73f6dc366cfab23636ae52e81e499d8724b71408fe6a00a4).
+[dependencies]
+deepbook = { git = "https://github.com/MystenLabs/deepbookv3.git", subdir = "packages/deepbook", rev = "90a64c4933d909857a3acd70928639171b6cf17e" }
+token = { git = "https://github.com/MystenLabs/deepbookv3.git", subdir = "packages/token", rev = "90a64c4933d909857a3acd70928639171b6cf17e" }
+# Pyth Core Compatible (the contract Pyth moved Sui to on 2026-08-26). This tag publishes at
+# 0xd1ac23e1582080e2e5d43dbad1cf463ea2337cdbbb1a9ca669e470cefb74d8fd on testnet, the package
+# listed for Sui testnet at https://docs.pyth.network/pro/contract-addresses#sui.
+pyth = { git = "https://github.com/pyth-network/pyth-crosschain.git", subdir = "target_chains/sui/contracts", rev = "sui-pro-compatible-contract-testnet" }

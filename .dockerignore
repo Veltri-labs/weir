@@ -1,0 +1,12 @@
+*
+!package.json
+!pnpm-lock.yaml
+!tsconfig.json
+!shared
+!server
+!enclave
+enclave/out
+**/target
+!src
+src/*
+!src/brand

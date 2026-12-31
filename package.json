@@ -1,0 +1,48 @@
+{
+  "name": "weir",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "tsx --test server/*.test.ts",
+    "e2e:bot": "tsx scripts/e2e-bot.ts",
+    "stress": "tsx scripts/stress.ts",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "e2e:pq": "tsx scripts/e2e-pq.ts",
+    "preview:local": "tsx scripts/preview.ts",
+    "profile": "tsx --env-file=.env.local scripts/profile.ts",
+    "brand": "tsx brand/build.ts",
+    "enclave:bundle": "node enclave/build.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@mysten/sui": "2.39.0",
+    "@mysten/wallet-standard": "0.21.37",
+    "@neondatabase/serverless": "1.2.2",
+    "pngjs": "^7.0.0",
+    "qrcode": "1.5.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "undici": "8.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "22",
+    "@types/pngjs": "^6.0.5",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "18",
+    "@types/react-dom": "18",
+    "@vercel/node": "36.0.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "esbuild": "0.28.2",
+    "jsqr": "^1.4.0",
+    "playwright-core": "^1.66.1",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vite": "6"
+  }
+}

@@ -4,14 +4,12 @@ import * as chain from './chain.js';
 import type { BotConfig, Holding, Limit, PriceCheck, TradeOutcome } from './chain.js';
 import { GIFT_MIST, rightCode } from './gift.js';
 import type * as gift from './gift.js';
-import { keyReport } from './keys.js';
 import type * as keys from './keys.js';
 import type * as lofi from './lofi.js';
 import type { Store, TradeRow } from './store.js';
 import type { InlineButton, TgApi } from './tg.js';
 import { meter } from '../shared/meter.js';
 import { DEEP, SUI, faucetUrl, fmt, needsSui, sameType, toUnits, txUrl, type Token } from '../shared/chain.js';
-import { BY_HAND, NEVER, SLUSH_STEPS, STATUS_LABEL, WALLET_NOTE, explain } from '../shared/keys.js';
 import { cancelPath, dashboardPath, limitPath, linkPath, sendPath, shortAddress, slushBrowseUrl } from '../shared/link.js';
 import { feeBpsFor, type LofiHolding } from '../shared/lofi.js';
 
@@ -91,8 +89,8 @@ const HELP = [
 	'/send – send SUI or DEEP to someone, signed in your wallet',
 	'/claim – free test SUI for the first people to try Weir',
 	'/lofi – half fees and free gas for Lofi holders',
-	'/secure – is your wallet\'s key post-quantum, and can it be',
 	'/link – connect a different wallet',
+	'/reset – start over, as if you were new here',
 	'',
 	'Weir never sees your secret key. Testnet only: no real money.',
 ].join('\n');
@@ -143,8 +141,6 @@ export async function handleUpdate(u: Update, d: Deps): Promise<void> {
 			return dashboardCard(id, d);
 		case '/buttons':
 			return buttonsCard(id, d);
-		case '/secure':
-			return secureCard(id, d);
 		case '/history':
 			return history(id, d);
 		case '/cancel':
@@ -155,8 +151,10 @@ export async function handleUpdate(u: Update, d: Deps): Promise<void> {
 			return claim(id, d, args[0]);
 		case '/lofi':
 			return lofiCard(id, d);
+		case '/reset':
+			return resetCard(id, d);
 		case '/help':
-			return void (await d.tg.sendMessage(id, HELP));
+			return void (await d.tg.sendMessage(id, HELP, [[btn('Start over', 'm:reset'), btn('Back to the panel', 'p:r')]]));
 		default:
 			return pasted(id, text, d);
 	}
@@ -208,13 +206,14 @@ async function onButton(cb: CallbackQuery, d: Deps) {
 		return showPanel(id, d, 'Your buttons are back to the usual amounts.');
 	}
 	if (a === 'm' && b === 'lim') return limitCard(id, d);
-	if (a === 'k') return secureCard(id, d, m.message_id);
+	if (a === 'm' && b === 'reset') return resetCard(id, d);
+	if (a === 'r') return startOver(id, m.message_id, b === 'y', d);
 	if (a === 'm' && b === 'hist') return history(id, d);
 	if (a === 'm' && b === 'cancel') return cancelCard(id, d);
 	if (a === 'm' && b === 'claim') return claim(id, d);
 	if (a === 'm' && b === 'lofi') return lofiCard(id, d);
-	// Buttons from before the panel existed.
-	if (a === 'm') return showPanel(id, d);
+	// Buttons from messages the bot no longer sends.
+	if (a === 'm' || a === 'k') return showPanel(id, d);
 }
 
 /** Everything on a panel. Trades only go through from the chat's current, fresh panel. */
@@ -272,7 +271,7 @@ async function panelView(id: number, address: string, d: Deps, header?: string):
 	const nowMs = now(d);
 	const configRead = d.chain.readConfig();
 	const holds = lofiRead(address, d);
-	const [config, quote, limits, sui, deep, mine, key, lofi, gift] = await Promise.all([
+	const [config, quote, limits, sui, deep, mine, lofi, gift] = await Promise.all([
 		configRead.catch(() => null),
 		// The quote needs only the fee, so it runs while the limits are read.
 		configRead.then(async (c) => (c.live ? d.chain.quoteBuy(ONE_SUI, feeBpsFor(c.feeBps, (await holds) ?? null)) : null)).catch(() => null),
@@ -281,7 +280,6 @@ async function panelView(id: number, address: string, d: Deps, header?: string):
 		d.chain.holding(address, DEEP.type).catch(() => null),
 		// Each button names its size, so falling back to the usual ones can't mislead anyone.
 		d.store.buttonsOf(id).catch(() => DEFAULT_BUTTONS),
-		keyReport(address, d).catch(() => null),
 		holds,
 		d.store.giftOpen(id, address).catch(() => false),
 	]);
@@ -303,7 +301,6 @@ async function panelView(id: number, address: string, d: Deps, header?: string):
 		`Weir · ${shortAddress(address)} · Sui testnet`,
 		coinLine(SUI, sui),
 		coinLine(DEEP, deep),
-		...(key && key.status !== 'unknown' ? [`Wallet key: ${STATUS_LABEL[key.status]}${key.status === 'upgrade' ? ' (optional, /secure)' : ''}`] : []),
 		...(empty ? ['', `${NO_SUI} Then tap Refresh.`] : []),
 		'',
 		`Buy limit: ${limits ? limitLine(buyLimit ?? null, SUI, nowMs) : "unknown (couldn't read the chain)"}`,
@@ -337,8 +334,14 @@ async function panelView(id: number, address: string, d: Deps, header?: string):
 	if (live && sellLimit && deep && deep.trading > 0n) rows.push(mine.sell.map((n) => red(`Sell ${sellName(n)}${mine.sell.length > 2 ? '' : ' DEEP'}`, `p:s:${n}:${t}`)));
 	if (gift) rows.push([go(`Claim ${fmt(GIFT_MIST, SUI)} (test)`, 'm:claim')]);
 	if (empty) rows.push([next('Get free test SUI', faucetUrl(address)), copy('Copy my address', address)]);
-	rows.push([btn('Other amount', 'p:o'), btn('Edit buttons', 'p:e'), btn('↻ Refresh', 'p:r')]);
-	rows.push([!empty && (!buyLimit || low || left === 0n) ? blue('Set my limit', 'p:l') : btn('Limit', 'p:l'), url('Dashboard', dashboardUrl(id, d))]);
+	rows.push([btn('Other amount', 'p:o'), btn('Settings', 'p:e'), btn('↻ Refresh', 'p:r')]);
+	const first = !empty && (!buyLimit || low || left === 0n);
+	const limitText = buyLimit ? 'Adjust limit' : 'Set my limit';
+	rows.push([
+		first ? blue(limitText, 'p:l') : btn(limits ? limitText : 'Limit', 'p:l'),
+		...(buyLimit || sellLimit ? [btn('Cancel limit', 'm:cancel')] : []),
+		url('Dashboard', dashboardUrl(id, d)),
+	]);
 	return { text, buttons: rows };
 }
 
@@ -388,6 +391,36 @@ async function linkCard(id: number, d: Deps, welcome?: string) {
 	);
 }
 
+/** Asks first. The limit lives in the person's own wallet, so it has to say that this does not end it. */
+async function resetCard(id: number, d: Deps) {
+	const address = await d.store.addressOf(id);
+	if (!address) return linkCard(id, d, 'You are already starting fresh. No wallet is linked to this chat.');
+	const limits = await d.chain.limitsOf(address).catch(() => null);
+	const active = limits && [SUI, DEEP].some((t) => d.chain.pickLimit(limits, t.type, now(d)));
+	await d.tg.sendMessage(
+		id,
+		[
+			'Start over?',
+			'',
+			`Weir will forget the wallet linked to this chat (${shortAddress(address)}) and your own buttons. Your history here starts empty.`,
+			'Your money stays in your wallet. Nothing moves.',
+			...(active === false ? [] : ['', `${active ? 'You still have a limit in that wallet.' : 'I could not check if you still have a limit in that wallet.'} Starting over does not end it. To end it, send /cancel first.`]),
+		].join('\n'),
+		[[red('Yes, start over', 'r:y'), btn('No, keep everything', 'r:n')]],
+	);
+}
+
+async function startOver(id: number, messageId: number, yes: boolean, d: Deps) {
+	if (!yes) {
+		await d.tg.editMessage(id, messageId, 'Nothing changed.');
+		return showPanel(id, d);
+	}
+	const panel = await d.store.startOver(id);
+	await d.tg.editMessage(id, messageId, 'Done. Weir has forgotten your wallet and your buttons. To empty this chat too, delete it in Telegram.').catch(() => {});
+	if (panel !== null) await d.tg.editButtons(id, panel, []).catch(() => {});
+	return start(id, d);
+}
+
 /** Linked address, or a nudge to link first. */
 async function linked(id: number, d: Deps): Promise<string | null> {
 	const address = await d.store.addressOf(id);
@@ -411,6 +444,8 @@ async function limitCard(id: number, d: Deps) {
 	const empty = sui !== null && needsSui(sui);
 	const active = limits && d.chain.pickLimit(limits, SUI.type, now(d));
 	const current = limits ? limitLine(active, SUI, now(d)) : 'Could not read your limit right now.';
+	// A used-up buy limit can leave the one for selling, and that can be ended too.
+	const any = limits && [SUI, DEEP].some((t) => d.chain.pickLimit(limits, t.type, now(d)));
 	const page = `${d.site}${limitPath(d.code(id))}`;
 	await d.tg.sendMessage(
 		id,
@@ -418,11 +453,13 @@ async function limitCard(id: number, d: Deps) {
 			`Your limit: ${current}`,
 			...limitMeter(active),
 			'',
-			'Set a new limit in your wallet: how much SUI Weir may spend, and until when. A new limit replaces the old one.',
+			active
+				? 'Adjust it to change how much SUI Weir may spend, or until when. The new limit replaces this one. Cancel it and Weir cannot spend anything. You sign either one in your wallet.'
+				: 'Set a limit in your wallet: how much SUI Weir may spend, and until when.',
 			'Weir can only buy DEEP with it and sell that DEEP back to SUI. Everything goes to your own wallet.',
 			...(empty ? ['', `First: ${NO_SUI[0]!.toLowerCase()}${NO_SUI.slice(1)}`] : []),
 		].join('\n'),
-		[...(empty ? [[next('Get free test SUI', faucetUrl(address))]] : []), [next('Set my limit in Slush', slushBrowseUrl(page))], [url('Open in my browser instead', page)]],
+		[...(empty ? [[next('Get free test SUI', faucetUrl(address))]] : []), [next(active ? 'Adjust my limit in Slush' : 'Set my limit in Slush', slushBrowseUrl(page))], [url(active ? 'Adjust in my browser instead' : 'Open in my browser instead', page)], ...(any === false ? [] : [[red('Cancel my limit', 'm:cancel')]])],
 	);
 }
 
@@ -527,50 +564,16 @@ async function lofiCard(id: number, d: Deps) {
 	);
 }
 
-// === What kind of key the wallet has ===
-
-/** The status, what it means, and the steps, only where a wallet app really offers them. Never blocks anything. */
-async function secureCard(id: number, d: Deps, edit?: number) {
-	const address = await linked(id, d);
-	if (!address) return;
-	const [key, limits, sui] = await Promise.all([
-		keyReport(address, d, true).catch(() => null),
-		d.chain.limitsOf(address).catch(() => null),
-		d.chain.holding(address, SUI.type).catch(() => null),
-	]);
-	const again: InlineButton[][] = [[btn('Check again', 'k:r'), btn('Back to the panel', 'p:r')]];
-	const text = !key
-		? 'I could not read which keys your wallet allows just now. Nothing has changed. Try again in a moment.'
-		: [
-				`Wallet key: ${STATUS_LABEL[key.status]}`,
-				'',
-				explain(key),
-				...(key.step === 'add' || key.step === 'test' || key.step === 'remove' ? ['', 'In Slush (alpha):', ...SLUSH_STEPS.map((s, i) => `${i + 1}. ${s}`), '', WALLET_NOTE, '', BY_HAND] : []),
-				// After a key change, show that nothing else moved.
-				...(key.step !== 'add' && key.step !== 'unsupported'
-					? [
-							'',
-							`Address: ${shortAddress(address)} (the same one you linked)`,
-							coinLine(SUI, sui),
-							`Buy limit: ${limits ? limitLine(d.chain.pickLimit(limits, SUI.type, now(d)), SUI, now(d)) : "unknown (couldn't read the chain)"}`,
-						]
-					: []),
-				'',
-				NEVER,
-			].join('\n');
-	if (edit !== undefined) return void (await d.tg.editMessage(id, edit, text, again));
-	await d.tg.sendMessage(id, text, again);
-}
-
 // === The person's own buttons ===
 
 async function buttonsCard(id: number, d: Deps) {
-	if (!(await linked(id, d))) return;
+	const address = await linked(id, d);
+	if (!address) return;
 	const b = await d.store.buttonsOf(id);
 	await d.tg.sendMessage(
 		id,
-		['Your one-tap buttons', '', `Buy with: ${b.buy.map(buyName).join(', ')}`, `Sell: ${b.sell.map(sellName).join(', ')}`, '', `You can have up to ${MAX_EACH} of each. A button trades as soon as you tap it, always inside your limit.`].join('\n'),
-		[[btn('Change buy', 'e:b'), btn('Change sell', 'e:s')], [btn('Use the usual ones', 'e:d'), btn('Back to the panel', 'p:r')]],
+		[`Linked wallet: ${shortAddress(address)}`, '', 'Your one-tap buttons', '', `Buy with: ${b.buy.map(buyName).join(', ')}`, `Sell: ${b.sell.map(sellName).join(', ')}`, '', `You can have up to ${MAX_EACH} of each. A button trades as soon as you tap it, always inside your limit.`].join('\n'),
+		[[btn('Change buy', 'e:b'), btn('Change sell', 'e:s')], [btn('Use the usual ones', 'e:d'), btn('Start over', 'm:reset')], [btn('Back to the panel', 'p:r')]],
 	);
 }
 

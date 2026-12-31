@@ -23,9 +23,23 @@ export function onWalletsChange(fn: () => void) {
 	};
 }
 
-export async function connect(wallet: SuiWallet): Promise<SuiAccount> {
-	const { accounts } = await wallet.features['standard:connect'].connect();
-	const account = accounts[0] ?? wallet.accounts[0];
+/**
+ * `want` is the account the page needs. A wallet that already knows this site hands back the account
+ * it used last without asking, so when that is another one it is told to forget the site and ask again.
+ */
+export async function connect(wallet: SuiWallet, want?: string): Promise<SuiAccount> {
+	const ask = async () => {
+		const { accounts } = await wallet.features['standard:connect'].connect();
+		return accounts.length ? accounts : wallet.accounts;
+	};
+	let accounts = await ask();
+	const has = () => accounts.find((a) => a.address === want);
+	const forget = (wallet.features as Record<string, any>)['standard:disconnect'];
+	if (want && accounts.length && !has() && forget) {
+		await forget.disconnect();
+		accounts = await ask();
+	}
+	const account = has() ?? accounts[0];
 	if (!account) throw new Error('The wallet shared no account');
 	return account;
 }

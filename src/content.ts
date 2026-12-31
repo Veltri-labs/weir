@@ -171,6 +171,7 @@ export const privacy = {
 				'A scrambled copy of each used link code, so a link can’t be used twice.',
 			],
 		},
+		{ h: 'Starting over', p: ['Send /reset and the bot forgets which wallet is linked to your chat and your buttons, and your history there starts empty. We keep the past trades, free test SUI and first-time steps, for our totals and so a gift is given only once.'] },
 		{ h: 'What we never ask for', p: ['Your secret key or recovery phrase. Anyone who asks for them in Weir’s name is not us.'] },
 		{ h: 'What is public anyway', p: ['Your address, your limit and your trades are on the Sui blockchain. Anyone can see them, and nobody can delete them.'] },
 		{

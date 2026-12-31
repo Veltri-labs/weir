@@ -1,7 +1,6 @@
 // What /api/dashboard answers. Amounts are strings of integer base units. A value that could not
 // be read is null, which the page shows as unknown and never as 0.
 
-import type { KeyReport } from './keys.js';
 
 export type DashboardTrade = {
 	id: string;
@@ -20,8 +19,6 @@ export type DashboardTrade = {
 export type Dashboard = {
 	linked: true;
 	address: string;
-	/** What kind of key the wallet signs with. Null when it could not be read. */
-	key: KeyReport | null;
 	/** Null when Weir's contract could not be read. */
 	trading: 'live' | 'paused' | null;
 	/** `total` is everything in the wallet; `trading` is the part Weir can use. */

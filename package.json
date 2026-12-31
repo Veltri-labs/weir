@@ -17,6 +17,7 @@
     "gifts": "tsx scripts/gifts.ts",
     "db:migrate": "tsx scripts/migrate.ts",
     "bot-key": "tsx scripts/bot-key.ts",
+    "e2e:pages": "tsx scripts/e2e-pages.ts",
     "e2e:pq": "tsx scripts/e2e-pq.ts",
     "bot-gas": "tsx scripts/bot-gas.ts",
     "preview:local": "tsx scripts/preview.ts",

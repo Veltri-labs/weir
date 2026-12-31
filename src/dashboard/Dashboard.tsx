@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { DEEP_UNIT as DEEP, SUI_UNIT as SUI, fmt, formatUnits } from '../../shared/amounts';
 import type { Dashboard, DashboardAnswer, DashboardTrade } from '../../shared/dashboard';
-import { STATUS_LABEL, explain } from '../../shared/keys';
 import { shortAddress } from '../../shared/link';
 import { E_PATH } from '../brand/mark';
 import { Wordmark } from '../Logo';
@@ -170,9 +169,6 @@ function Wallet({ v }: { v: Dashboard }) {
 				<Row name="SUI" note={v.sui && usable(v.sui, SUI)}>{v.sui ? fmt(BigInt(v.sui.total), SUI) : 'Unknown'}</Row>
 				<Row name="DEEP" note={v.deep && BigInt(v.deep.total) > 0n && <>{usable(v.deep, DEEP)}<br />{v.deepWorth === null ? 'no price right now' : `sells for about ${fmt(BigInt(v.deepWorth), SUI)}`}</>}>
 					{v.deep ? fmt(BigInt(v.deep.total), DEEP) : 'Unknown'}
-				</Row>
-				<Row name="Wallet key" note={v.key ? <>{explain(v.key)}{v.key.status === 'upgrade' && ' Send /secure to the bot for the steps.'}</> : 'Could not be read just now.'}>
-					{v.key ? STATUS_LABEL[v.key.status] : 'Unknown'}
 				</Row>
 			</dl>
 		</section>

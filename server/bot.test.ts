@@ -213,7 +213,7 @@ test('the chat has one live panel, and an old panel loses its buttons', async ()
 	assert.match(panel.text, /SUI: 10\b/);
 	assert.match(panel.text, /DEEP: 37\b/);
 	assert.match(panel.text, /Buy limit: 5 SUI left of 5 SUI/);
-	assert.ok(panel.buttons.length <= 4 && panel.buttons.flat().length <= 11, 'at most 11 buttons in 4 rows');
+	assert.ok(panel.buttons.length <= 4 && panel.buttons.flat().length <= 12, 'at most 12 buttons in 4 rows');
 });
 
 test('the dashboard is a plain web link, never a Mini App', async () => {
@@ -356,7 +356,7 @@ test('a limit that is mostly used says so and points to a new one', async () => 
 	const panel = t.messages.get(100)!;
 	assert.match(panel.text, /Most of your limit is used/);
 	assert.deepEqual(panel.buttons[0]!.map((b) => b.text), ['Buy with 0.5 SUI']);
-	assert.ok(panel.buttons.flat().some((b) => b.text === 'Set my limit' && b.style === 'primary'));
+	assert.ok(panel.buttons.flat().some((b) => b.text === 'Adjust limit' && b.style === 'primary'));
 });
 
 test('a quote that cannot be read sends nothing and says so in plain words', async () => {
@@ -393,7 +393,7 @@ test('chosen sizes appear on the panel and trade exactly what they say', async (
 	await t.say('25% half all', ASK_SELL);
 	assert.deepEqual(labels(t, /^(Buy|Sell)/), ['Buy 0.25 SUI', 'Buy 2.5 SUI', 'Buy 3 SUI', 'Sell 25%', 'Sell half', 'Sell all']);
 	const panel = [...t.messages.values()].at(-1)!;
-	assert.ok(panel.buttons.length <= 4 && panel.buttons.flat().length <= 11);
+	assert.ok(panel.buttons.length <= 4 && panel.buttons.flat().length <= 12);
 	const { id, data } = await t.press(/^Buy 2\.5 SUI$/);
 	await t.tap(data, id);
 	assert.equal((await t.store.getTrade(`${CHAT}:${id}`))?.amount, 2_500_000_000n);
@@ -429,55 +429,44 @@ test('the usual buttons come back, and one side changes without the other', asyn
 	for (const junk of [null, 'x', { buy: ['-5'] }, { buy: [] }, { sell: [0] }, { sell: [50.5] }]) assert.deepEqual(buttonsFromJson(junk), DEFAULT_BUTTONS);
 });
 
-// === Post-quantum status ===
-
-const PQ = `0x${'cd'.repeat(32)}`;
-const BOT_PQ = Object.entries(BOT_KEYS).find(([, k]) => k === 'mldsa65')![0];
-
-test('/secure walks through an upgrade that stops halfway, and trading never stops', async () => {
-	let mine = [ME];
-	let bot = [BOT_ADDRESS, BOT_PQ];
-	let seen: Record<string, 'classical' | 'mldsa65'> = { [ME]: 'classical' };
-	const t = setup(async () => bought, { allowedKeys: async ([, b]) => (b ? [mine, bot] : [mine]), seenOnChain: async (_a, keys) => Object.fromEntries(Object.entries(seen).filter(([k]) => keys.includes(k))) });
-	await t.store.linkChat(CHAT, ME);
-	const card = async () => (await t.say('/secure'), t.said.at(-1)!);
-	const canBuy = async () => {
-		await t.say('/balance');
-		await t.press(/^Buy with 1 SUI$/);
+test('with a limit the card offers to adjust or cancel it, without one only to set it', async () => {
+	const labels = async (limits: Limit[]) => {
+		const t = setup(async () => bought, { limits });
+		await t.store.linkChat(CHAT, ME);
+		await t.say('/limit');
+		return t.buttons.at(-1)!.flat().map((b) => b.text).join(' | ');
 	};
+	assert.equal(await labels([limit, deepLimit]), 'Adjust my limit in Slush | Adjust in my browser instead | Cancel my limit');
+	assert.equal(await labels([]), 'Set my limit in Slush | Open in my browser instead');
+	// Only the selling side is left: a new one to set, and still something to end.
+	assert.equal(await labels([deepLimit]), 'Set my limit in Slush | Open in my browser instead | Cancel my limit');
 
-	assert.match(await card(), /^Wallet key: Upgrade available\n[\s\S]*optional[\s\S]*In Slush \(alpha\)[\s\S]*never asks for your recovery phrase/);
-	await canBuy();
-	mine = [ME, PQ];
-	assert.match(await card(), /^Wallet key: Upgrade available\n[\s\S]*Don't remove your old key until/);
-	await canBuy();
-	seen = { [PQ]: 'mldsa65' };
-	assert.match(await card(), /^Wallet key: Upgrade available\n[\s\S]*Your old key can still sign too/);
-	await canBuy();
-	mine = [PQ];
-	assert.match(await card(), /^Wallet key: Not supported yet\n[\s\S]*Weir's own key still has an older one[\s\S]*the same one you linked[\s\S]*Buy limit: 5 SUI left/);
-	bot = [BOT_PQ];
-	assert.match(await card(), /^Wallet key: Post-quantum secured\n/);
-	await canBuy();
-	assert.match(t.said.at(-1)!, /Wallet key: Post-quantum secured/);
+	const panel = async (limits: Limit[]) => {
+		const t = setup(async () => bought, { limits });
+		await t.store.linkChat(CHAT, ME);
+		await t.say('/balance');
+		return t.buttons.at(-1)!.at(-1)!.map((b) => b.text).join(' | ');
+	};
+	assert.equal(await panel([limit, deepLimit]), 'Adjust limit | Cancel limit | Dashboard');
+	assert.equal(await panel([]), 'Set my limit | Dashboard');
+
+	const t = setup(async () => bought);
+	await t.store.linkChat(CHAT, ME);
+	await t.tap('m:cancel');
+	assert.match(t.said.at(-1)!, /^End your limit in your wallet/);
 });
 
-test('a wallet whose keys cannot be read is not graded, and the panel still trades', async () => {
-	const t = setup(async () => bought, { allowedKeys: async () => { throw new Error('down'); } });
+// === Wallet keys ===
+
+test('the bot says nothing about wallet keys, and an old button from that card shows the panel', async () => {
+	const t = setup(async () => bought);
 	await t.store.linkChat(CHAT, ME);
-	await t.say('/secure');
-	assert.match(t.said.at(-1)!, /could not read which keys/);
-	await t.say('/balance');
+	await t.say('/help');
+	assert.doesNotMatch(t.said.at(-1)!, /secure|quantum/);
+	await t.tap('k:r');
+	assert.match(t.said.at(-1)!, /^Weir · /);
 	assert.doesNotMatch(t.said.at(-1)!, /Wallet key/);
-	await t.press(/^Buy with 1 SUI$/);
-});
-
-test('a Google sign-in wallet is told nothing can be upgraded, and gets no steps', async () => {
-	const t = setup(async () => bought, { seenOnChain: async () => ({ [ME]: 'zklogin' }) });
-	await t.store.linkChat(CHAT, ME);
-	await t.say('/secure');
-	assert.match(t.said.at(-1)!, /^Wallet key: Not supported yet\n[\s\S]*zkLogin/);
-	assert.doesNotMatch(t.said.at(-1)!, /In Slush|recovery phrase\. /);
+	assert.equal(t.live().length, 1);
 });
 
 test('a Lofi holder pays half the fee and is told so, on the panel and the receipt', async () => {
@@ -647,4 +636,53 @@ test('opening the bot is counted once per chat', async () => {
 	await t.say('/start');
 	await t.say('/start claim_x');
 	assert.deepEqual([...t.store.steps], [`${CHAT}:opened`]);
+});
+
+test('starting over forgets the wallet, buttons and history, and keeps the totals', async () => {
+	const t = setup(async () => bought, { gifts: 2 });
+	await t.store.linkChat(CHAT, ME);
+	await t.store.setButtons(CHAT, { buy: [2_000_000_000n] });
+	await t.say('/claim TESTCODE');
+	await t.tap((await t.press(/^Buy/)).data, (await t.press(/^Buy/)).id);
+	const panel = (await t.store.panelOf(CHAT))!;
+	const steps = [...t.store.steps];
+
+	await t.tap('m:reset');
+	assert.match(t.said.at(-1)!, /still have a limit.*does not end it/);
+	assert.equal(await t.store.addressOf(CHAT), ME, 'nothing happens before the yes');
+	await t.tap('r:y', 500);
+
+	assert.equal(await t.store.addressOf(CHAT), null);
+	assert.deepEqual(await t.store.buttonsOf(CHAT), DEFAULT_BUTTONS);
+	assert.deepEqual(await t.store.recentTrades(CHAT, 8), []);
+	assert.deepEqual(t.messages.get(panel)!.buttons, []);
+	assert.equal(t.live().length, 0);
+	assert.match(t.photos.at(-1)!.caption, /This is Weir/);
+	// What the stats page counts is all still there.
+	assert.equal(t.store.trades.size, 1);
+	assert.deepEqual([...t.store.steps], steps);
+
+	// The one free gift stays used, even with a new wallet.
+	await t.store.linkChat(CHAT, `0x${'cd'.repeat(32)}`);
+	await t.say('/claim');
+	assert.equal(t.gifts.sent.length, 1);
+	assert.match(t.said.at(-1)!, /already had/);
+});
+
+test('saying no to starting over changes nothing', async () => {
+	const t = setup(async () => bought);
+	await t.store.linkChat(CHAT, ME);
+	await t.say('/reset');
+	await t.tap('r:n', 500);
+	assert.equal(await t.store.addressOf(CHAT), ME);
+	assert.equal(t.live().length, 1);
+});
+
+test('a trade that is still not certain stays in sight after starting over', async () => {
+	const t = setup(async () => bought);
+	await t.store.linkChat(CHAT, ME);
+	await t.store.startTrade({ key: 'u', chatId: CHAT, kind: 'buy', amount: 1n });
+	await t.store.updateTrade('u', { status: 'unknown' });
+	await t.store.startOver(CHAT);
+	assert.deepEqual((await t.store.recentTrades(CHAT, 8)).map((x) => x.key), ['u']);
 });

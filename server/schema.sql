@@ -70,6 +70,13 @@ create table if not exists gift_codes (
 	at timestamptz not null default now()
 );
 
+-- When a chat last started over. Its trades stay for the totals and so a tap can never repeat one,
+-- but the person's history and profit begin again from here.
+create table if not exists resets (
+	chat_id bigint primary key,
+	at timestamptz not null default now()
+);
+
 -- The first time each chat reached each step, so we can see where people stop. Only that it
 -- happened and when: claims, trades and amounts are counted from their own tables.
 create table if not exists steps (

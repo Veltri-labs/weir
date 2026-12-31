@@ -1,5 +1,4 @@
 import type { Deps } from './bot.js';
-import { keyReport } from './keys.js';
 import type { TradeRow } from './store.js';
 import type { Dashboard, DashboardAnswer, DashboardTrade } from '../shared/dashboard.js';
 import { DEEP, SUI, sameType, txUrl } from '../shared/chain.js';
@@ -73,14 +72,13 @@ export async function dashboardOf(chatId: number, d: Pick<Deps, 'store' | 'chain
 	const address = await d.store.addressOf(chatId);
 	if (!address) return { linked: false, atMs: nowMs };
 
-	const [lofi, config, limits, sui, deep, rows, key] = await Promise.all([
+	const [lofi, config, limits, sui, deep, rows] = await Promise.all([
 		orNull(d.chain.lofiOf(address)),
 		orNull(d.chain.readConfig()),
 		orNull(d.chain.limitsOf(address)),
 		orNull(d.chain.holding(address, SUI.type)),
 		orNull(d.chain.holding(address, DEEP.type)),
 		d.store.recentTrades(chatId, MAX_COUNTED + 1),
-		orNull(keyReport(address, d, true)),
 	]);
 	const counted = rows.length <= MAX_COUNTED;
 	const p = counted ? profitOf(rows.map(filled).filter((f) => f !== null).reverse()) : null;
@@ -101,7 +99,6 @@ export async function dashboardOf(chatId: number, d: Pick<Deps, 'store' | 'chain
 	const answer: Dashboard = {
 		linked: true,
 		address,
-		key,
 		trading: config && (config.live ? 'live' : 'paused'),
 		sui: sui && { total: String(sui.total), trading: String(sui.trading) },
 		deep: deep && { total: String(deep.total), trading: String(deep.trading) },

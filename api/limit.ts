@@ -1,5 +1,5 @@
 import type { VercelRequest } from '@vercel/node';
-import { isActive, limitEvents, limitsOf, readSignedTx } from '../server/chain.js';
+import { limitEvents, readSignedTx, stillActive } from '../server/chain.js';
 import { codeProblem, readCodeAfterSigning } from '../server/code.js';
 import { showPanel } from '../server/bot.js';
 import { liveDeps, liveStore } from '../server/deps.js';
@@ -39,7 +39,7 @@ export default route({
 			if (!gone) return fail(400, 'That transaction did not send anything');
 			await showPanel(check.chatId, liveDeps(), `Sent ${fmt(gone.amount, gone.token!)} to ${gone.to}\n${proof}`);
 		} else {
-			const left = (await limitsOf(address)).filter((l) => isActive(l));
+			const left = await stillActive(address);
 			if (left.length) return fail(409, 'A limit is still active');
 			await showPanel(check.chatId, liveDeps(), `Your limit has ended. Weir cannot spend anything now.\n${proof}`);
 		}

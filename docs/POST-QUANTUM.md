@@ -16,7 +16,10 @@ that moved to a new key and removed the old one must refuse the old one.
 Order: `pnpm bot-key create`, `add`, put the new key in Vercel's `BOT_SECRET_KEY`, deploy, see a live
 trade, then `pnpm bot-key retire --live-bot-uses-new-key`. Run `pnpm db:migrate` before the deploy.
 
-## Status
+## Status of a person's wallet (not shown since 2026-12-31)
+
+The bot and the pages say nothing about wallet keys for now. The rules below are kept in
+`shared/keys.ts` with their tests. The upgrade page that was live for an hour is in PR #29.
 
 An address does not say what kind of key is behind it, so a kind is only known once that key has been
 seen signing. "Post-quantum secured" needs every key on the wallet's list and every key on the bot's

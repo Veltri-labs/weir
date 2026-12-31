@@ -252,6 +252,18 @@ export async function limitsOf(owner: string): Promise<Limit[]> {
 	return limits;
 }
 
+/**
+ * The limits still active, once a signed cancel has had time to show. The server that knows the
+ * transaction and the one that lists the limits can be seconds apart, so one look is not enough.
+ */
+export async function stillActive(owner: string, read = limitsOf, wait = (ms: number) => new Promise<unknown>((r) => setTimeout(r, ms))): Promise<Limit[]> {
+	for (let i = 0; ; i++) {
+		const left = (await read(owner)).filter((l) => isActive(l));
+		if (!left.length || i >= 6) return left;
+		await wait(1000);
+	}
+}
+
 // 0x2::allowance::Allowance<0x2::balance::Balance<C>> -> C
 function coinOfAllowance(type: string): string | null {
 	const outer = parseStructTag(type);

@@ -25,13 +25,13 @@ export const profile = {
 		{ command: 'dashboard', description: 'Balances, limit, trades and profit' },
 		{ command: 'buttons', description: 'Choose the amounts on your buttons' },
 		{ command: 'limit', description: 'Set how much Weir may spend' },
-		{ command: 'secure', description: 'Is your wallet key post-quantum' },
 		{ command: 'history', description: 'Your last trades' },
 		{ command: 'cancel', description: 'End your limit' },
 		{ command: 'send', description: 'Send SUI or DEEP, signed in your wallet' },
 		{ command: 'lofi', description: 'Half fees and free gas for Lofi holders' },
 		{ command: 'claim', description: 'Free test SUI for the first people' },
 		{ command: 'link', description: 'Connect your Sui wallet' },
+		{ command: 'reset', description: 'Start over, as if you were new' },
 	],
 };
 

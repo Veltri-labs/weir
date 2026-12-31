@@ -30,6 +30,11 @@ export interface Store {
 	reached(chatId: number, step: Step): Promise<void>;
 	linkChat(chatId: number, address: string): Promise<void>;
 	addressOf(chatId: number): Promise<string | null>;
+	/**
+	 * Forgets the chat's wallet, buttons and panel, and hides its earlier trades from it. Returns the
+	 * panel it had. Trades, gifts and steps stay: they are the totals, and the one-gift rule.
+	 */
+	startOver(chatId: number): Promise<number | null>;
 	/** The message id of the chat's current panel, if it has one. */
 	panelOf(chatId: number): Promise<number | null>;
 	/** Makes `messageId` the current panel (or clears it) and returns the one it replaced. */
@@ -45,6 +50,7 @@ export interface Store {
 	startTrade(t: { key: string; chatId: number; kind: 'buy' | 'sell'; amount: bigint }): Promise<TradeRow | null>;
 	getTrade(key: string): Promise<TradeRow | null>;
 	updateTrade(key: string, change: { status: TradeStatus; digest?: string; result?: Record<string, string>; error?: string }): Promise<void>;
+	/** Newest first, since the chat last started over. A trade that is still not certain always shows. */
 	recentTrades(chatId: number, limit: number): Promise<TradeRow[]>;
 	/** Counts one paid-for transaction. False, and nothing is counted, past `each` for this wallet or `all` for everyone in 24 hours. */
 	takeFreeGas(address: string, each: number, all: number): Promise<boolean>;
@@ -103,6 +109,14 @@ export function postgresStore(url = process.env.DATABASE_URL?.trim()): Store {
 			const rows = await q('select address from chats where chat_id = $1', [chatId]);
 			return rows[0] ? String(rows[0].address) : null;
 		},
+		async startOver(chatId) {
+			// One statement, so a chat is never left half cleared.
+			const rows = await q(
+				'with r as (insert into resets (chat_id) values ($1) on conflict (chat_id) do update set at = now()) delete from chats where chat_id = $1 returning panel_message_id as panel',
+				[chatId],
+			);
+			return rows[0]?.panel == null ? null : Number(rows[0].panel);
+		},
 		async panelOf(chatId) {
 			const rows = await q('select panel_message_id from chats where chat_id = $1', [chatId]);
 			return rows[0]?.panel_message_id == null ? null : Number(rows[0].panel_message_id);
@@ -149,7 +163,11 @@ export function postgresStore(url = process.env.DATABASE_URL?.trim()): Store {
 			);
 		},
 		async recentTrades(chatId, limit) {
-			return (await q('select * from trades where chat_id = $1 order by created_at desc limit $2', [chatId, limit])).map(toTrade);
+			const rows = await q(
+				"select t.* from trades t left join resets r using (chat_id) where t.chat_id = $1 and (r.at is null or t.created_at > r.at or t.status in ('pending', 'unknown')) order by t.created_at desc limit $2",
+				[chatId, limit],
+			);
+			return rows.map(toTrade);
 		},
 		async takeFreeGas(address, each, all) {
 			const rows = await q(
@@ -215,6 +233,7 @@ export function memoryStore(gifts = 0): Store & { steps: Set<string>; chats: Map
 	const withCode = new Set<number>();
 	const given: (Gift & { chatId: number })[] = [];
 	const steps = new Set<string>();
+	const hidden = new Set<string>();
 	return {
 		steps,
 		async reached(chatId, step) {
@@ -227,6 +246,12 @@ export function memoryStore(gifts = 0): Store & { steps: Set<string>; chats: Map
 		},
 		async addressOf(chatId) {
 			return chats.get(chatId) ?? null;
+		},
+		async startOver(chatId) {
+			const panel = panels.get(chatId) ?? null;
+			for (const t of trades.values()) if (t.chatId === chatId) hidden.add(t.key);
+			for (const m of [chats, panels, buttons]) m.delete(chatId);
+			return panel;
 		},
 		async panelOf(chatId) {
 			return panels.get(chatId) ?? null;
@@ -270,7 +295,7 @@ export function memoryStore(gifts = 0): Store & { steps: Set<string>; chats: Map
 			trades.set(key, { ...r, status: c.status, digest: c.digest ?? r.digest, result: c.result ?? r.result, error: c.error ?? null });
 		},
 		async recentTrades(chatId, limit) {
-			return [...trades.values()].filter((t) => t.chatId === chatId).sort((a, b) => +b.createdAt - +a.createdAt).slice(0, limit);
+			return [...trades.values()].filter((t) => t.chatId === chatId && (!hidden.has(t.key) || t.status === 'pending' || t.status === 'unknown')).sort((a, b) => +b.createdAt - +a.createdAt).slice(0, limit);
 		},
 		async takeFreeGas(address, each, all) {
 			if (paid.length >= all || paid.filter((a) => a === address).length >= each) return false;

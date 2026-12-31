@@ -125,12 +125,3 @@ test('with too many trades to count, profit is unknown', async () => {
 	assert.equal(v.profit, null);
 	assert.equal(v.trades.length, 50);
 });
-
-test('the wallet key status is on the page, and unknown when it cannot be read', async () => {
-	const a = setup();
-	await a.store.linkChat(42, ME);
-	assert.equal((await a.read()).key?.status, 'upgrade');
-	const b = setup({ allowedKeys: async () => { throw new Error('down'); } });
-	await b.store.linkChat(42, ME);
-	assert.equal((await b.read()).key, null);
-});

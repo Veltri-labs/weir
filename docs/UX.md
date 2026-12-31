@@ -38,7 +38,7 @@ It can be tested, and the bot end-to-end run checks it after every step:
 - exactly one message in the chat has buttons that move money;
 - that message shows the wallet, both balances and what the limit has left;
 - a money button names the amount and the direction, green for buy and red for sell, and there
-  are at most 11 buttons in 4 rows (8 until 2026-12-26, when people could first choose up to 3
+  are at most 12 buttons in 4 rows (11 until 2026-12-31, when Cancel limit came onto the panel; 8 until 2026-12-26, when people could first choose up to 3
   sizes of their own on each side);
 - a tap on anything but the current panel never trades.
 
@@ -77,7 +77,7 @@ It can be tested, and the bot end-to-end run checks it after every step:
 - **Holding keys or making wallets for users.** It is the product's reason to exist.
 - **A confirm step on every trade.** The floor makes it redundant. Typed amounts keep one,
   because a typo is the one risk the floor can't see.
-- **Walls of buttons.** Trojan shows 20 or more. The cap is 11.
+- **Walls of buttons.** Trojan shows 20 or more. The cap is 12.
 - **A Mini App or a Web App button.** Telegram's terms put a bot's crypto features under the
   TON-only rule once it has a Mini App, and exempt bots without one (checked again 2026-12-26:
   core.telegram.org/bots/blockchain-guidelines). The dashboard is therefore an ordinary web page,

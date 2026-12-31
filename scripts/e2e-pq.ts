@@ -90,9 +90,6 @@ function person(name: string, address: string) {
 			const { signature } = await key.signPersonalMessage(new TextEncoder().encode(changed ? 'Send all my money' : linkMessage(code)));
 			return (await api('/api/link', { code, address, signature })).status;
 		},
-		async status() {
-			return /^Wallet key: (.*)$/m.exec((await say('/secure')).at(-1)!.text)?.[1];
-		},
 		async setLimit(key: Keypair, sui: bigint, deposit: bigint) {
 			const code = await codeFor('limit');
 			const me = (await api(`/api/me?code=${code}`)).json;
@@ -167,7 +164,6 @@ async function walletA() {
 	p.ok((await p.link(stranger)) === 401, 'a key that is not on the wallet’s list is refused');
 	p.ok((await p.link(pq, true)) === 401, 'a changed message is refused');
 	p.ok((await p.link(pq)) === 200, 'a wallet made with an ML-DSA-65 key links');
-	p.ok(sent.some((m) => m.chat === p.chat && /^Wallet key: /m.test(m.text) && /^Linked/.test(m.text)), 'and is told what kind of key it has');
 	await p.setLimit(pq, 350_000_000n, 420_000_000n);
 	const bought = await p.trade('/buy 0.3', 'buy');
 	// The bot's side of the trade was signed by its new key.
@@ -184,17 +180,14 @@ async function walletB() {
 	const p = person('B', B);
 	const list = aliasListId(B);
 	p.ok((await p.link(old)) === 200, 'an Ed25519 wallet links as before');
-	p.ok((await p.status()) === 'Upgrade available', 'status: Upgrade available');
 	await p.setLimit(old, 650_000_000n, 650_000_000n);
 	await p.trade('/buy 0.3', 'buy before the upgrade');
 
 	await send(alias('enable', (tx) => [tx.object('0xa')]), B, old);
 	p.ok(true, 'step 1, new key added (signed by the old key)', await send(alias('add', (tx) => [tx.object(list), tx.pure.address(next.toSuiAddress())]), B, old));
-	p.ok((await p.status()) === 'Upgrade available' && /Don't remove your old key/.test(sent.at(-1)!.text), 'stopped here: told not to remove the old key yet');
 	await p.trade('/sell all', 'stopped here: the same limit still trades');
 
 	p.ok(true, 'step 2, small test transaction signed by the new key', await send(nudge(B), B, next));
-	p.ok((await p.status()) === 'Upgrade available' && /old key can still sign too/.test(sent.at(-1)!.text), 'stopped here: told the old key can still sign');
 	p.ok((await p.link(old)) === 200 && (await p.link(next)) === 200, 'stopped here: either key links the wallet');
 
 	const before = await limitsOf(B);
@@ -208,10 +201,6 @@ async function walletB() {
 	p.ok(no && /signature/i.test(no), `and Sui refuses it too: ${no?.slice(0, 110)}`);
 	p.ok((await p.link(stranger)) === 401, 'a key that is not on the list is refused');
 	p.ok((await p.link(next)) === 200, 'the new key links the same address');
-	const [, weir] = await allowedKeys([B, (await import('../shared/chain.js')).BOT_ADDRESS]);
-	const weirDone = weir!.every((k) => BOT_KEYS[k] === 'mldsa65');
-	const status = await p.status();
-	p.ok(status === (weirDone ? 'Post-quantum secured' : 'Not supported yet'), `status: ${status}${weirDone ? '' : " (Weir's own old key is not removed yet, so it must not say secured)"}`);
 	await p.trade('/buy 0.3', 'buy after the upgrade, on the limit the old key signed');
 	await p.overLimit();
 	await p.trade('/sell all', 'sell after the upgrade');

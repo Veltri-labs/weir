@@ -17,8 +17,9 @@ import {
 	withdrawAll,
 	type ExistingLimit,
 } from '../shared/chain';
-import { isAddress, shortAddress } from '../shared/link';
+import { cancelPath, isAddress, shortAddress } from '../shared/link';
 import { DeadLink, DeadLinkError, EXPIRED, answer, useRunsOut, type Ask } from './DeadLink';
+import { report as post } from './report';
 import { RollText } from './RollText';
 import { Top } from './Top';
 import { WalletLine, WalletPicker, problem, type Connected } from './useWallet';
@@ -68,17 +69,6 @@ function useMe(code: string, ask: Ask) {
 	}, [waiting, code]);
 	const over = error && (error instanceof DeadLinkError ? <DeadLink message={error.message} ask={error.ask ?? ask} /> : <p className="err">{error.message}</p>);
 	return { me, over, load };
-}
-
-async function post(code: string, digest: string, action: 'set' | 'end' | 'send'): Promise<string | null> {
-	// The chain may need a moment to show the transaction; try a few times before giving up.
-	for (let i = 0; ; i++) {
-		const r = await fetch('/api/limit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, digest, action }) });
-		const j = await r.json().catch(() => ({}));
-		if (r.ok) return j.bot ?? null;
-		if (i >= 3 || r.status !== 404) throw new Error(j.error ?? `Request failed (${r.status})`);
-		await new Promise((res) => setTimeout(res, 1500));
-	}
 }
 
 type Built = { bytes: string; paidBy: 'weir' | 'you'; gasSignature: string | null };
@@ -194,7 +184,7 @@ function NoSui({ address, check }: { address: string; check: () => Promise<void>
 /** Wallet checks shared by both pages. Returns a message when this wallet can't be used. */
 function walletProblem(c: Connected, me: Me): string | null {
 	if (!sameAddress(c.account.address, me.address)) {
-		return `This is wallet ${shortAddress(c.account.address)}, but Weir is linked to ${shortAddress(me.address)}. Switch account in your wallet, or send /link to link this one.`;
+		return `This is wallet ${shortAddress(c.account.address)}, but Weir is linked to ${shortAddress(me.address)}. Tap Try again and choose ${shortAddress(me.address)} in your wallet, or send /link to the bot to use this one instead.`;
 	}
 	if (!onChain(c.account, WALLET_CHAIN)) return 'Your wallet is not on Testnet. In Slush, switch the network to Testnet, then reload.';
 	return null;
@@ -254,7 +244,7 @@ export function LimitPage({ code }: { code: string }) {
 	return (
 		<Shell
 			eyebrow="Limit · Testnet"
-			title={['Set your', 'limit']}
+			title={[current ? 'Adjust' : 'Set your', 'limit']}
 			lede="Choose how much SUI Weir may spend on DEEP, and until when. You sign once, in your own wallet."
 			side={
 				<>
@@ -274,7 +264,7 @@ export function LimitPage({ code }: { code: string }) {
 				<>
 					{current && (
 						<p className="muted small">
-							Current limit: {fmt(current.cap - current.spent, SUI)} left of {fmt(current.cap, SUI)}, ends {when(current.expiresAtMs)}. A new limit replaces it.
+							Current limit: {fmt(current.cap - current.spent, SUI)} left of {fmt(current.cap, SUI)}, ends {when(current.expiresAtMs)}. The new one replaces it. <a href={cancelPath(code)}>Cancel it instead</a>
 						</p>
 					)}
 					{!me.live && <p className="err">Trading is paused right now. You can still set a limit.</p>}
@@ -309,12 +299,12 @@ export function LimitPage({ code }: { code: string }) {
 						</p>
 					)}
 
-					{!conn && step.s === 'form' && <WalletPicker onConnected={setConn} onError={(m) => setStep({ s: 'error', message: m })} />}
+					{!conn && step.s === 'form' && <WalletPicker address={me.address} onConnected={setConn} onError={(m) => setStep({ s: 'error', message: m })} />}
 					{conn && step.s === 'form' && (
 						<>
 							<WalletLine address={conn.account.address} />
 							<button className="btn btn-accent" disabled={!plan} onClick={sign}>
-								<span>Sign the limit</span>
+								<span>{current ? 'Sign the new limit' : 'Sign the limit'}</span>
 								<span className="arr" aria-hidden="true">→</span>
 							</button>
 							{me.freeGas && <FreeGas />}
@@ -325,7 +315,7 @@ export function LimitPage({ code }: { code: string }) {
 					{step.s === 'error' && (
 						<>
 							<p className="err">{step.message}</p>
-							<button className="btn btn-line" onClick={() => setStep({ s: 'form' })}>
+							<button className="btn btn-line" onClick={() => (setConn(null), setStep({ s: 'form' }))}>
 								<span>Try again</span>
 								<span className="arr" aria-hidden="true">→</span>
 							</button>
@@ -334,7 +324,7 @@ export function LimitPage({ code }: { code: string }) {
 				</>
 			)}
 			{step.s === 'signed' && <Signed digest={step.digest} message={step.message} />}
-			{step.s === 'done' && <Done digest={step.digest} bot={step.bot} text="Limit set" />}
+			{step.s === 'done' && <Done digest={step.digest} bot={step.bot} text={current ? 'Limit changed' : 'Limit set'} />}
 		</Shell>
 	);
 }
@@ -395,7 +385,7 @@ export function CancelPage({ code }: { code: string }) {
 							<span>Also move my trading balance back to ordinary coins: {back.map((w) => fmt(w.amount, w.coinType === SUI.type ? SUI : DEEP)).join(' and ')}</span>
 						</label>
 					)}
-					{!conn && step.s === 'form' && <WalletPicker onConnected={setConn} onError={(m) => setStep({ s: 'error', message: m })} />}
+					{!conn && step.s === 'form' && <WalletPicker address={me.address} onConnected={setConn} onError={(m) => setStep({ s: 'error', message: m })} />}
 					{conn && step.s === 'form' && (
 						<>
 							<WalletLine address={conn.account.address} />
@@ -410,7 +400,7 @@ export function CancelPage({ code }: { code: string }) {
 					{step.s === 'error' && (
 						<>
 							<p className="err">{step.message}</p>
-							<button className="btn btn-line" onClick={() => setStep({ s: 'form' })}>
+							<button className="btn btn-line" onClick={() => (setConn(null), setStep({ s: 'form' }))}>
 								<span>Try again</span>
 								<span className="arr" aria-hidden="true">→</span>
 							</button>
@@ -506,7 +496,7 @@ export function SendPage({ code }: { code: string }) {
 					</div>
 					{wrong && <p className="err">{wrong}</p>}
 					{good && fromTrading > 0n && <p className="muted small">{fmt(fromTrading, coin)} of it comes from your trading balance, so Weir will have less to trade with.</p>}
-					{!conn && step.s === 'form' && <WalletPicker onConnected={setConn} onError={(m) => setStep({ s: 'error', message: m })} />}
+					{!conn && step.s === 'form' && <WalletPicker address={me.address} onConnected={setConn} onError={(m) => setStep({ s: 'error', message: m })} />}
 					{conn && step.s === 'form' && (
 						<>
 							<WalletLine address={conn.account.address} />
@@ -521,7 +511,7 @@ export function SendPage({ code }: { code: string }) {
 					{step.s === 'error' && (
 						<>
 							<p className="err">{step.message}</p>
-							<button className="btn btn-line" onClick={() => setStep({ s: 'form' })}>
+							<button className="btn btn-line" onClick={() => (setConn(null), setStep({ s: 'form' }))}>
 								<span>Try again</span>
 								<span className="arr" aria-hidden="true">→</span>
 							</button>

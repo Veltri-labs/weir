@@ -27,13 +27,13 @@ export function useWallets() {
 
 export const problem = (e: unknown) => (isRejection(e) ? 'You closed the wallet window. Nothing was signed.' : e instanceof Error ? e.message : String(e));
 
-export function WalletPicker({ onConnected, onError }: { onConnected: (c: Connected) => void; onError: (message: string) => void }) {
+export function WalletPicker({ address, onConnected, onError }: { /** The wallet this page is for. */ address: string; onConnected: (c: Connected) => void; onError: (message: string) => void }) {
 	const { wallets, waited } = useWallets();
 	const [busy, setBusy] = useState<string | null>(null);
 	async function pick(wallet: SuiWallet) {
 		setBusy(`Waiting for ${wallet.name}…`);
 		try {
-			onConnected({ wallet, account: await connect(wallet) });
+			onConnected({ wallet, account: await connect(wallet, address) });
 		} catch (e) {
 			onError(problem(e));
 		} finally {

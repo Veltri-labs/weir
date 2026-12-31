@@ -1,3 +1,5 @@
+![Weir. Trade from Telegram. Keep your key.](docs/images/banner.jpg)
+
 # Weir
 
 *Say it "weer".*
@@ -18,9 +20,9 @@ in October 2026 the Bloom hack took about $953K from 48 wallets in 94 seconds.
 You link your own wallet and sign one spending limit: how much, and until when. Then you just tap.
 The bot can only trade inside that limit, and everything it buys goes straight to your wallet.
 
-```
-You tap Buy  ->  Weir signs  ->  The contract checks  ->  Tokens land in your wallet
-```
+![Three steps: link your wallet, sign a limit, trade from the chat](docs/images/limit-then-tap.png)
+
+![What happens when you tap Buy: the bot asks, the contract checks, the coins land in your wallet](docs/images/how-a-trade-works.png)
 
 On every trade the contract checks that:
 
@@ -30,6 +32,27 @@ On every trade the contract checks that:
 4. the result goes to you and nobody else
 
 If any check fails, nothing moves. You can end your limit from your own wallet at any time.
+
+Setting a limit and sending coins happen on a page you sign in your own wallet. The bot can't do either:
+
+<img src="docs/images/wallet-pages.png" alt="The limit page and the send page, on testnet" width="600">
+
+## Lofi holders pay half
+
+![Everyone pays 0.5% and some gas; Lofi holders pay 0.25% and no gas](docs/images/lofi-perk.png)
+
+Link a wallet that holds 1,000 LOFI or a Mystic Yeti on Sui **mainnet**, and on testnet you get:
+
+- half the trading fee
+- no gas to pay, also when you set a limit, cancel or send
+
+Weir only reads mainnet. Yetis are looked for inside kiosks too, where nearly all of them are. The
+contract lets the bot lower a fee and never raise it. Send `/lofi` to the bot to check your wallet.
+
+This is live in the bot, and its code is on the [`live`](https://github.com/Veltri-labs/weir/tree/live) branch:
+[who holds what](https://github.com/Veltri-labs/weir/blob/live/server/lofi.ts),
+[free gas](https://github.com/Veltri-labs/weir/blob/live/server/gas.ts),
+[the contract](https://github.com/Veltri-labs/weir/blob/live/move/suitg/sources/trade.move). It is not in the enclave version yet.
 
 ## What it uses on Sui
 
@@ -45,16 +68,21 @@ If any check fails, nothing moves. You can end your limit from your own wallet a
 
 | | State |
 | --- | --- |
-| @WeirTradeBot: link, limit, buy, sell, cancel, dashboard (DEEP/SUI) | **Live on testnet**, with the contract in `move/suitg`. Its key sits on our server |
+| @WeirTradeBot: link, limit, buy, sell, send, cancel, dashboard, Lofi perk (DEEP/SUI) | **Live on testnet**, from the [`live`](https://github.com/Veltri-labs/weir/tree/live) branch. Its key sits on our server |
 | The enclave: the bot's key is made inside a sealed machine and can't be taken out | **Tested, not live.** It ran on real Nitro hardware, Sui testnet accepted its proof, and a person bought through it |
 
-This repository is the enclave version, the one we are moving to.
+![The bot's key is made inside a sealed machine and never leaves it](docs/images/sealed-machine.png)
+
+This branch is the enclave version, the one we are moving to.
 
 ## Tested
 
 - 98 Move tests, 69 unit tests, and 55 checks of the whole bot on Sui testnet
 - We attacked our own contract with the bot's key: without the price floor the attacker takes 9.8 of 10
   SUI, with it both the buy and the sell attack fail (`move/suitg/tests/market_tests.move`)
+
+  ![Without the price check 9.8 SUI is lost, with it nothing](docs/images/attack-drill.png)
+
 - Many people tapping Buy in the same second, on Sui's free server: 50 of 50 trades confirmed, half
   within 6.4 seconds; 105 of 200, the rest held back by that server's request limit. Nobody traded twice
 
@@ -62,7 +90,7 @@ This repository is the enclave version, the one we are moving to.
 
 | | |
 | --- | --- |
-| `move/weir` | The contract, enclave version. `move/suitg` is the one behind the live bot |
+| `move/weir` | The contract, enclave version. `move/suitg` is the first version of the live one; the `live` branch has the current one |
 | `enclave/` | What runs in the sealed machine, and how to build it and check its fingerprint |
 | `server/` | The bot: chat, trades, reading the chain |
 | `src/`, `api/` | The website and the pages where you sign |

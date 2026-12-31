@@ -4,8 +4,9 @@ import { codeProblem, makeCode, msLeft, readCode } from '../server/code.js';
 import { liveDeps, liveStore } from '../server/deps.js';
 import { keyReport, signerFor } from '../server/keys.js';
 import { body, fail, publicUrl, route } from '../server/http.js';
-import { faucetUrl, needsSui, SUI } from '../shared/chain.js';
+import { faucetUrl, fmt, needsSui, SUI } from '../shared/chain.js';
 import { holding } from '../server/chain.js';
+import { GIFT_MIST } from '../server/gift.js';
 import { botUsername, sendMessage } from '../server/tg.js';
 import { STATUS_LABEL } from '../shared/keys.js';
 import { isAddress, limitPath, linkMessage, slushBrowseUrl } from '../shared/link.js';
@@ -49,10 +50,12 @@ export default route({
 		const next = `${publicUrl()}${limitPath(makeCode(check.chatId))}`;
 		// Most new people arrive with nothing to trade. If the chain can't be read, the limit page says it.
 		const empty = await holding(address, SUI.type).then(needsSui, () => false);
+		// The first people get theirs from Weir's pool, in one tap.
+		const gift = await store.giftOpen(check.chatId, address).catch(() => false);
 		await sendMessage(
 			check.chatId,
-			['Linked. Tap your address to copy it:', address, '', 'Next, set a spending limit: how much SUI Weir may use, and until when. Nothing moves until you sign it.', ...(keys ? ['', `Wallet key: ${STATUS_LABEL[keys.status]}.${keys.status === 'upgrade' ? ' It is optional: /secure tells you more.' : ''}`] : []), ...(empty ? ['', 'Your wallet has no test SUI yet, so get some first. It is free.'] : [])].join('\n'),
-			[...(empty ? [[{ text: 'Get free test SUI', url: faucetUrl(address), style: 'primary' as const }]] : []), [{ text: 'Set my limit in Slush', url: slushBrowseUrl(next) }], [{ text: 'Open in my browser instead', url: next }]],
+			['Linked. Tap your address to copy it:', address, '', 'Next, set a spending limit: how much SUI Weir may use, and until when. Nothing moves until you sign it.', ...(keys ? ['', `Wallet key: ${STATUS_LABEL[keys.status]}.${keys.status === 'upgrade' ? ' It is optional: /secure tells you more.' : ''}`] : []), ...(gift ? ['', `You are one of the first people here, so ${fmt(GIFT_MIST, SUI)} of test SUI is yours. Claim it first.`] : empty ? ['', 'Your wallet has no test SUI yet, so get some first. It is free.'] : [])].join('\n'),
+			[...(gift ? [[{ text: `Claim ${fmt(GIFT_MIST, SUI)} (test)`, callback_data: 'm:claim', style: 'success' as const }]] : empty ? [[{ text: 'Get free test SUI', url: faucetUrl(address), style: 'primary' as const }]] : []), [{ text: 'Set my limit in Slush', url: slushBrowseUrl(next) }], [{ text: 'Open in my browser instead', url: next }]],
 		);
 		return { ok: true, bot: await botUsername().catch(() => null) };
 	},

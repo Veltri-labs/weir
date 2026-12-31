@@ -1,3 +1,4 @@
-# Not listed in search yet: index.html carries noindex until launch.
 User-agent: *
 Disallow: /api/
+
+Sitemap: https://weirtrade.xyz/sitemap.xml

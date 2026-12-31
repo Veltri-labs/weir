@@ -2,6 +2,8 @@ import { DEFAULT_BUTTONS, MAX_EACH, buyName, parseBuy, parseSell, sellName } fro
 import { linkCard as linkPicture } from './card.js';
 import * as chain from './chain.js';
 import type { BotConfig, Holding, Limit, PriceCheck, TradeOutcome } from './chain.js';
+import { GIFT_MIST, rightCode } from './gift.js';
+import type * as gift from './gift.js';
 import { keyReport } from './keys.js';
 import type * as keys from './keys.js';
 import type * as lofi from './lofi.js';
@@ -35,7 +37,8 @@ export type Chain = Pick<
 	| 'remaining'
 > &
 	Pick<typeof keys, 'allowedKeys' | 'seenOnChain'> &
-	Pick<typeof lofi, 'lofiOf'>;
+	Pick<typeof lofi, 'lofiOf'> &
+	Pick<typeof gift, 'signGift' | 'sendGift'>;
 export type Deps = { store: Store; tg: TgApi; chain: Chain; site: string; code: (chatId: number) => string; viewCode: (chatId: number) => string; now?: () => number };
 
 type Chat = { id: number; type: string };
@@ -51,6 +54,7 @@ const ONE_SUI = 1_000_000_000n;
 const DAY_MS = 86_400_000;
 const NO_SUI = 'You have no test SUI yet. It is free: tap the button below, and your address is filled in for you.';
 const NO_PRICE = 'I could not get a price just now. Nothing was spent.';
+const ASK_CODE = 'What is the code? It is in our launch post on X.';
 const ASK_AMOUNT = 'How much SUI should Weir spend on DEEP?';
 const ASK_BUY_BUTTONS = 'Which buy buttons do you want?';
 const ASK_SELL_BUTTONS = 'Which sell buttons do you want?';
@@ -85,6 +89,7 @@ const HELP = [
 	'/history – your last trades',
 	'/cancel – end your limit (only you can)',
 	'/send – send SUI or DEEP to someone, signed in your wallet',
+	'/claim – free test SUI for the first people to try Weir',
 	'/lofi – half fees and free gas for Lofi holders',
 	'/secure – is your wallet\'s key post-quantum, and can it be',
 	'/link – connect a different wallet',
@@ -104,6 +109,7 @@ export async function handleUpdate(u: Update, d: Deps): Promise<void> {
 	}
 	const id = m.chat.id;
 	const text = (m.text ?? '').trim();
+	if (m.reply_to_message?.text?.includes(ASK_CODE) && text && !text.startsWith('/')) return claim(id, d, text);
 	if (m.reply_to_message?.text?.startsWith(ASK_AMOUNT) && text) return buyQuote(id, text, d);
 	if (m.reply_to_message?.text?.startsWith(ASK_BUY_BUTTONS) && text) return saveButtons(id, 'buy', text, d);
 	if (m.reply_to_message?.text?.startsWith(ASK_SELL_BUTTONS) && text) return saveButtons(id, 'sell', text, d);
@@ -116,6 +122,8 @@ export async function handleUpdate(u: Update, d: Deps): Promise<void> {
 			if (args[0] === 'cancel') return cancelCard(id, d);
 			if (args[0] === 'send') return sendCard(id, d);
 			if (args[0] === 'lofi') return lofiCard(id, d);
+			// The post's link carries the code: ?start=claim_CODE
+			if (args[0]?.startsWith('claim')) return claim(id, d, args[0].slice('claim_'.length));
 			if (args[0] === 'dashboard') return dashboardCard(id, d);
 			return start(id, d);
 		case '/link':
@@ -142,6 +150,8 @@ export async function handleUpdate(u: Update, d: Deps): Promise<void> {
 			return cancelCard(id, d);
 		case '/send':
 			return sendCard(id, d);
+		case '/claim':
+			return claim(id, d, args[0]);
 		case '/lofi':
 			return lofiCard(id, d);
 		case '/help':
@@ -200,6 +210,7 @@ async function onButton(cb: CallbackQuery, d: Deps) {
 	if (a === 'k') return secureCard(id, d, m.message_id);
 	if (a === 'm' && b === 'hist') return history(id, d);
 	if (a === 'm' && b === 'cancel') return cancelCard(id, d);
+	if (a === 'm' && b === 'claim') return claim(id, d);
 	if (a === 'm' && b === 'lofi') return lofiCard(id, d);
 	// Buttons from before the panel existed.
 	if (a === 'm') return showPanel(id, d);
@@ -260,7 +271,7 @@ async function panelView(id: number, address: string, d: Deps, header?: string):
 	const nowMs = now(d);
 	const configRead = d.chain.readConfig();
 	const holds = lofiRead(address, d);
-	const [config, quote, limits, sui, deep, mine, key, lofi] = await Promise.all([
+	const [config, quote, limits, sui, deep, mine, key, lofi, gift] = await Promise.all([
 		configRead.catch(() => null),
 		// The quote needs only the fee, so it runs while the limits are read.
 		configRead.then(async (c) => (c.live ? d.chain.quoteBuy(ONE_SUI, feeBpsFor(c.feeBps, (await holds) ?? null)) : null)).catch(() => null),
@@ -271,6 +282,7 @@ async function panelView(id: number, address: string, d: Deps, header?: string):
 		d.store.buttonsOf(id).catch(() => DEFAULT_BUTTONS),
 		keyReport(address, d).catch(() => null),
 		holds,
+		d.store.giftOpen(id, address).catch(() => false),
 	]);
 	const live = config?.live === true;
 	const buyLimit = limits && d.chain.pickLimit(limits, SUI.type, nowMs);
@@ -322,6 +334,7 @@ async function panelView(id: number, address: string, d: Deps, header?: string):
 		if (sizes.length) rows.push(sizes.map((a) => go(`${sizes.length > 2 ? 'Buy' : 'Buy with'} ${fmt(a, SUI)}`, `p:b:${a}:${t}`)));
 	}
 	if (live && sellLimit && deep && deep.trading > 0n) rows.push(mine.sell.map((n) => red(`Sell ${sellName(n)}${mine.sell.length > 2 ? '' : ' DEEP'}`, `p:s:${n}:${t}`)));
+	if (gift) rows.push([go(`Claim ${fmt(GIFT_MIST, SUI)} (test)`, 'm:claim')]);
 	if (empty) rows.push([next('Get free test SUI', faucetUrl(address)), copy('Copy my address', address)]);
 	rows.push([btn('Other amount', 'p:o'), btn('Edit buttons', 'p:e'), btn('↻ Refresh', 'p:r')]);
 	rows.push([!empty && (!buyLimit || low || left === 0n) ? blue('Set my limit', 'p:l') : btn('Limit', 'p:l'), url('Dashboard', dashboardUrl(id, d))]);
@@ -430,6 +443,41 @@ async function cancelCard(id: number, d: Deps) {
 		'End your limit in your wallet. After that Weir cannot spend anything. You can also move your trading balance back to ordinary coins.',
 		[[url('End my limit in Slush', slushBrowseUrl(page))], [url('Open in my browser instead', page)]],
 	);
+}
+
+// === Free test SUI for the first people ===
+
+/** One gift for each Telegram account and each wallet. Asking again never pays twice. */
+async function claim(id: number, d: Deps, code?: string) {
+	const say = (text: string, buttons?: InlineButton[][]) => d.tg.sendMessage(id, text, buttons);
+	const amount = fmt(GIFT_MIST, SUI);
+	if (code && rightCode(code)) await d.store.codeGiven(id);
+	else if (!(await d.store.hasCode(id))) {
+		await d.tg.ask(id, code ? `That is not the code. ${ASK_CODE}` : `${ASK_CODE} The first people to send it get ${amount} of test SUI.`, 'Code');
+		return;
+	}
+	const address = await d.store.addressOf(id);
+	if (!address) return linkCard(id, d, `${code ? 'Code accepted. ' : ''}Link your wallet first. If there are gifts left, the next message has a button for your free ${amount} (test).`);
+	let g = await d.store.takeGift(id, address);
+	if (g === 'gone') return void (await say('All the free test SUI has been claimed. You can still get some from Sui itself:', [[next('Get free test SUI', faucetUrl(address))]]));
+	if (g === 'used') return void (await say('This wallet already had its free test SUI.'));
+	const done = (digest: string) => [[url('View on Suiscan ↗', txUrl(digest))]];
+	if (g.paid) return void (await say(`You already had your free ${amount}. It went to ${shortAddress(g.address)}.`, g.payment ? done(g.payment.digest) : undefined));
+	if (!g.payment) {
+		const p = await d.chain.signGift(g.address).catch((e) => void console.error('gift not signed:', e instanceof Error ? e.message : String(e)));
+		if (!p) return void (await say(`I could not send it just now. Your ${amount} is kept for you: try again in a moment.`, [[go('Try again', 'm:claim')]]));
+		// Written down before it is sent. If another tap got there first, that tap's payment is the one.
+		if (await d.store.keepPayment(g.slot, p)) g = { ...g, payment: p };
+		else return;
+	}
+	const p = g.payment!;
+	const outcome = await d.chain.sendGift(p);
+	if (outcome === 'unknown') return void (await say(`Your ${amount} is on its way, but I could not confirm it yet. Check again in a minute. You can't lose it or get it twice.`, [[btn('Check again', 'm:claim')]]));
+	await d.store.endPayment(g.slot, p.digest, outcome === 'paid');
+	if (outcome === 'failed') return void (await say(`That did not go through. Your ${amount} is kept for you: try again.`, [[go('Try again', 'm:claim')]]));
+	await say(`${amount} sent to your wallet. It is test SUI, so it is worth nothing, but you can trade with it here.\n\nNext: set your limit, then tap Buy.`, done(p.digest));
+	await d.chain.settled(p.digest);
+	await showPanel(id, d);
 }
 
 // === Sending, and the Lofi perk ===

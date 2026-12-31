@@ -10,3 +10,6 @@ export const PKG = '0x7810451cc48762cfb497b8cbc65f170ff421f4b5c9c0ed5c59dc848c49
 // BYbneTXusRGKmmpJ2xNs83TTx5krq7684YWfAu6U44iW, 2026-12-31). Types and events keep PKG, where they were first published.
 export const TRADE_PKG = '0xd753a8f5f04aab35e3eda45c8342c0995dea71abfe6e75e426d4419302dd5be9';
 export const CONFIG_ID = '0x4e565ffa8e4c020f12cbe14bb60ad1acda16af6378613cdab1afe7cda480e451';
+
+/** The giveaway pool: test SUI for the first people to try Weir. Derived from its own key by `pnpm pool-key`, 2026-12-31. */
+export const POOL_ADDRESS = '0x03a2c842d8b65d6d1a52bc0e95856e005bfd8dbb2d402695dd573a12167dcc6b';

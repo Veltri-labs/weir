@@ -62,6 +62,8 @@ function setup(over: Record<string, unknown> = {}) {
 		allowedKeys: async (all: string[]) => all.map((a) => [a]),
 		seenOnChain: async () => ({ [ME]: 'classical' }),
 		lofiOf: async () => null,
+		signGift: async () => ({ digest: 'd', bytes: '', signature: '' }),
+		sendGift: async () => 'paid',
 		...over,
 	};
 	const d = { store, chain, now: () => T0 } as unknown as Parameters<typeof dashboardOf>[1];

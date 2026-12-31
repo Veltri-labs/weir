@@ -23,7 +23,7 @@ const thenFails = (later: Chain['quoteBuy']): Chain['quoteBuy'] => {
 };
 const isMoney = (b: InlineButton) => 'callback_data' in b && /^(p:[bs]|ok):/.test(b.callback_data);
 
-function setup(trade: () => Promise<TradeOutcome>, opts: { limits?: Limit[]; quoteBuy?: Chain['quoteBuy']; holding?: Chain['holding']; allowedKeys?: Chain['allowedKeys']; seenOnChain?: Chain['seenOnChain']; lofi?: Chain['lofiOf'] } = {}) {
+function setup(trade: () => Promise<TradeOutcome>, opts: { limits?: Limit[]; quoteBuy?: Chain['quoteBuy']; holding?: Chain['holding']; allowedKeys?: Chain['allowedKeys']; seenOnChain?: Chain['seenOnChain']; lofi?: Chain['lofiOf']; gifts?: number; sendGift?: Chain['sendGift']; signGift?: Chain['signGift'] } = {}) {
 	const said: string[] = [];
 	const edits: string[] = [];
 	const buttons: InlineButton[][][] = [];
@@ -35,6 +35,7 @@ function setup(trade: () => Promise<TradeOutcome>, opts: { limits?: Limit[]; quo
 	let clock = T0;
 	let trades = 0;
 	const fees: bigint[] = [];
+	const gifts: { signed: string[]; sent: string[] } = { signed: [], sent: [] };
 	const tg: TgApi = {
 		sendMessage: async (_c, text, b) => {
 			said.push(text);
@@ -88,8 +89,17 @@ function setup(trade: () => Promise<TradeOutcome>, opts: { limits?: Limit[]; quo
 		allowedKeys: opts.allowedKeys ?? (async (all) => all.map((a) => [a])),
 		seenOnChain: opts.seenOnChain ?? (async () => ({})),
 		lofiOf: opts.lofi ?? (async () => null),
+		signGift: async (to) => {
+			const p = opts.signGift ? await opts.signGift(to) : { digest: `gift${gifts.signed.length + 1}`, bytes: 'b', signature: 's' };
+			gifts.signed.push(to);
+			return p;
+		},
+		sendGift: async (p) => {
+			gifts.sent.push(p.digest);
+			return opts.sendGift ? opts.sendGift(p) : 'paid';
+		},
 	};
-	const store = memoryStore();
+	const store = memoryStore(opts.gifts);
 	const d: Deps = { store, tg, chain, site: 'https://bot.example', code: () => 'c'.repeat(32), viewCode: () => 'v'.repeat(32), now: () => clock };
 	const tap = (data: string, messageId = 7) =>
 		handleUpdate({ callback_query: { id: 'cb', data, message: { message_id: messageId, chat: { id: CHAT, type: 'private' } } } }, d);
@@ -105,7 +115,7 @@ function setup(trade: () => Promise<TradeOutcome>, opts: { limits?: Limit[]; quo
 		return { id, data: b.callback_data };
 	};
 	return {
-		fees, said, edits, buttons, photos, asked, answers, messages, store, tap, say, live, press,
+		fees, gifts, said, edits, buttons, photos, asked, answers, messages, store, tap, say, live, press,
 		trades: () => trades,
 		later: (secs: number) => void (clock += secs * 1000),
 	};
@@ -510,4 +520,124 @@ test('/lofi never tells someone they hold nothing when it could not look', async
 	await none.store.linkChat(CHAT, ME);
 	await none.say('/lofi');
 	assert.match(none.said.at(-1)!, /does not hold/);
+});
+
+// === Free test SUI for the first people ===
+
+const OTHER = `0x${'cd'.repeat(32)}`;
+process.env.GIFT_CODE = 'TestCode';
+const hasClaim = (t: ReturnType<typeof setup>) => t.buttons.at(-1)!.flat().some((b) => /^Claim/.test(b.text));
+
+test('a gift is paid once, and the button goes away', async () => {
+	const t = setup(async () => bought, { gifts: 2 });
+	await t.store.linkChat(CHAT, ME);
+	await t.store.codeGiven(CHAT);
+	await t.say('/balance');
+	assert.ok(hasClaim(t));
+	await t.tap('m:claim');
+	assert.ok(t.said.some((s) => /^10 SUI sent to your wallet/.test(s)));
+	assert.equal(hasClaim(t), false);
+	await t.say('/claim');
+	assert.match(t.said.at(-1)!, /already had/);
+	assert.deepEqual(t.gifts, { signed: [ME], sent: ['gift1'] });
+});
+
+test('two taps at once send one payment', async () => {
+	const t = setup(async () => bought, { gifts: 5 });
+	await t.store.linkChat(CHAT, ME);
+	await t.store.codeGiven(CHAT);
+	await Promise.all([t.tap('m:claim'), t.tap('m:claim'), t.tap('m:claim')]);
+	assert.equal(new Set(t.gifts.sent).size, 1);
+});
+
+test('one gift per wallet and per chat, also after linking another wallet', async () => {
+	const t = setup(async () => bought, { gifts: 5 });
+	await t.store.linkChat(99, ME);
+	await t.store.takeGift(99, ME);
+	await t.store.linkChat(CHAT, ME);
+	await t.store.codeGiven(CHAT);
+	await t.say('/claim');
+	assert.match(t.said.at(-1)!, /This wallet already had/);
+	await t.store.linkChat(CHAT, OTHER);
+	await t.say('/claim');
+	await t.store.linkChat(CHAT, `0x${'ef'.repeat(32)}`);
+	await t.say('/claim');
+	assert.match(t.said.at(-1)!, /already had/);
+	assert.deepEqual(t.gifts.signed, [OTHER]);
+});
+
+test('when none are left it says so and points to the faucet', async () => {
+	const t = setup(async () => bought, { gifts: 1 });
+	await t.store.takeGift(99, OTHER);
+	await t.store.linkChat(CHAT, ME);
+	await t.store.codeGiven(CHAT);
+	await t.say('/balance');
+	assert.equal(hasClaim(t), false);
+	await t.say('/claim');
+	assert.match(t.said.at(-1)!, /All the free test SUI has been claimed/);
+	assert.equal(t.gifts.signed.length, 0);
+});
+
+test('an unclear gift resends the same payment, and a failed one makes a new one', async () => {
+	const answers = ['unknown', 'failed', 'paid'] as const;
+	let n = 0;
+	const t = setup(async () => bought, { gifts: 1, sendGift: async () => answers[n++]! });
+	await t.store.linkChat(CHAT, ME);
+	await t.store.codeGiven(CHAT);
+	await t.say('/claim');
+	assert.match(t.said.at(-1)!, /could not confirm it yet/);
+	await t.say('/claim');
+	assert.match(t.said.at(-1)!, /did not go through/);
+	await t.say('/claim');
+	assert.deepEqual(t.gifts.sent, ['gift1', 'gift1', 'gift2']);
+});
+
+test('if signing fails the gift is kept for the person', async () => {
+	let down = true;
+	const t = setup(async () => bought, { gifts: 1, signGift: async () => { if (down) throw new Error('node down'); return { digest: 'g', bytes: '', signature: '' }; } });
+	await t.store.linkChat(CHAT, ME);
+	await t.store.codeGiven(CHAT);
+	await t.say('/claim');
+	assert.match(t.said.at(-1)!, /kept for you/);
+	down = false;
+	await t.say('/claim');
+	assert.deepEqual(t.gifts.sent, ['g']);
+});
+
+test('claiming before linking asks for the wallet first', async () => {
+	const t = setup(async () => bought, { gifts: 1 });
+	await t.say('/start claim_TESTCODE');
+	assert.match(t.photos[0]!.caption, /Link your wallet first/);
+	assert.equal(t.gifts.signed.length, 0);
+});
+
+test('the code is needed once, in any case, and a wrong one pays nothing', async () => {
+	const t = setup(async () => bought, { gifts: 1 });
+	await t.store.linkChat(CHAT, ME);
+	await t.tap('m:claim');
+	assert.match(t.asked.at(-1)!, /What is the code/);
+	await t.say('nope', t.asked.at(-1));
+	assert.match(t.asked.at(-1)!, /That is not the code/);
+	assert.equal(t.gifts.signed.length, 0);
+	await t.say(' testcode ', t.asked.at(-1));
+	assert.deepEqual(t.gifts.sent, ['gift1']);
+});
+
+test('the link in the post gives the code before the wallet is linked, and the button then pays', async () => {
+	const t = setup(async () => bought, { gifts: 1 });
+	await t.say('/start claim_TESTCODE');
+	await t.store.linkChat(CHAT, ME);
+	await t.tap('m:claim');
+	assert.deepEqual(t.gifts.sent, ['gift1']);
+	assert.equal(t.asked.length, 0);
+});
+
+test('with no code set the claim is closed to everyone', async () => {
+	const t = setup(async () => bought, { gifts: 1 });
+	await t.store.linkChat(CHAT, ME);
+	delete process.env.GIFT_CODE;
+	await t.say('/claim');
+	await t.say('/claim undefined');
+	process.env.GIFT_CODE = 'TestCode';
+	assert.equal(t.gifts.signed.length, 0);
 });

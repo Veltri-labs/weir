@@ -30,6 +30,7 @@ export const profile = {
 		{ command: 'cancel', description: 'End your limit' },
 		{ command: 'send', description: 'Send SUI or DEEP, signed in your wallet' },
 		{ command: 'lofi', description: 'Half fees and free gas for Lofi holders' },
+		{ command: 'claim', description: 'Free test SUI for the first people' },
 		{ command: 'link', description: 'Connect your Sui wallet' },
 	],
 };

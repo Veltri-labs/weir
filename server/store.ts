@@ -19,6 +19,10 @@ export type TradeRow = {
 	createdAt: Date;
 };
 
+/** A signed payment, kept before it is sent. */
+export type Payment = { digest: string; bytes: string; signature: string };
+export type Gift = { slot: number; address: string; paid: boolean; payment: Payment | null };
+
 export interface Store {
 	linkChat(chatId: number, address: string): Promise<void>;
 	addressOf(chatId: number): Promise<string | null>;
@@ -40,6 +44,17 @@ export interface Store {
 	recentTrades(chatId: number, limit: number): Promise<TradeRow[]>;
 	/** Counts one paid-for transaction. False, and nothing is counted, past `each` for this wallet or `all` for everyone in 24 hours. */
 	takeFreeGas(address: string, each: number, all: number): Promise<boolean>;
+	/** True while there are gifts left and neither this chat nor this wallet has had one. */
+	giftOpen(chatId: number, address: string): Promise<boolean>;
+	/** Remembers that this chat gave the right code. */
+	codeGiven(chatId: number): Promise<void>;
+	hasCode(chatId: number): Promise<boolean>;
+	/** This chat's gift, taking a free one if it has none. 'used' when the wallet had one from another chat. */
+	takeGift(chatId: number, address: string): Promise<Gift | 'used' | 'gone'>;
+	/** Keeps the payment for a gift that has none yet. False if it already has one. */
+	keepPayment(slot: number, p: Payment): Promise<boolean>;
+	/** Paid, or failed on chain for certain: then nothing moved and a new payment may be made. */
+	endPayment(slot: number, digest: string, paid: boolean): Promise<void>;
 	/** The kinds of these keys, for the ones we have seen sign. */
 	keyKinds(keys: string[]): Promise<Record<string, KeyKind>>;
 	rememberKeys(kinds: Record<string, KeyKind>): Promise<void>;
@@ -60,6 +75,13 @@ const toTrade = (r: Row): TradeRow => ({
 	result: (r.result as Record<string, string> | null) ?? null,
 	error: (r.error as string | null) ?? null,
 	createdAt: new Date(String(r.created_at)),
+});
+
+const toGift = (r: Row): Gift => ({
+	slot: Number(r.slot),
+	address: String(r.address),
+	paid: r.paid === true,
+	payment: r.digest ? { digest: String(r.digest), bytes: String(r.bytes), signature: String(r.signature) } : null,
 });
 
 export function postgresStore(url = process.env.DATABASE_URL?.trim()): Store {
@@ -129,6 +151,40 @@ export function postgresStore(url = process.env.DATABASE_URL?.trim()): Store {
 			);
 			return rows.length === 1;
 		},
+		async giftOpen(chatId, address) {
+			const rows = await q('select exists(select 1 from gifts where chat_id is null) and not exists(select 1 from gifts where chat_id = $1 or address = $2) as open', [chatId, address]);
+			return rows[0]?.open === true;
+		},
+		async codeGiven(chatId) {
+			await q('insert into gift_codes (chat_id) values ($1) on conflict do nothing', [chatId]);
+		},
+		async hasCode(chatId) {
+			return (await q('select 1 from gift_codes where chat_id = $1', [chatId])).length > 0;
+		},
+		async takeGift(chatId, address) {
+			const mine = async () => (await q('select * from gifts where chat_id = $1', [chatId]))[0];
+			const had = await mine();
+			if (had) return toGift(had);
+			try {
+				const rows = await q(
+					'update gifts set chat_id = $1, address = $2, taken_at = now() where slot = (select slot from gifts where chat_id is null order by slot limit 1 for update skip locked) returning *',
+					[chatId, address],
+				);
+				return rows[0] ? toGift(rows[0]) : 'gone';
+			} catch (e) {
+				if ((e as { code?: string }).code !== '23505') throw e;
+				// A double tap finds its own gift. Otherwise the wallet had one from another chat.
+				const row = await mine();
+				return row ? toGift(row) : 'used';
+			}
+		},
+		async keepPayment(slot, p) {
+			return (await q('update gifts set digest = $2, bytes = $3, signature = $4 where slot = $1 and digest is null and not paid returning slot', [slot, p.digest, p.bytes, p.signature])).length === 1;
+		},
+		async endPayment(slot, digest, paid) {
+			if (paid) await q('update gifts set paid = true where slot = $1 and digest = $2', [slot, digest]);
+			else await q('update gifts set digest = null, bytes = null, signature = null where slot = $1 and digest = $2 and not paid', [slot, digest]);
+		},
 		async keyKinds(keys) {
 			const rows = await q('select address, kind from wallet_keys where address = any($1)', [keys]);
 			return Object.fromEntries(rows.map((r) => [String(r.address), r.kind as KeyKind]));
@@ -141,7 +197,7 @@ export function postgresStore(url = process.env.DATABASE_URL?.trim()): Store {
 
 // === In memory (tests) ===
 
-export function memoryStore(): Store & { chats: Map<number, string>; trades: Map<string, TradeRow> } {
+export function memoryStore(gifts = 0): Store & { chats: Map<number, string>; trades: Map<string, TradeRow> } {
 	const chats = new Map<number, string>();
 	const panels = new Map<number, number>();
 	const codes = new Set<string>();
@@ -149,6 +205,8 @@ export function memoryStore(): Store & { chats: Map<number, string>; trades: Map
 	const trades = new Map<string, TradeRow>();
 	const kinds: Record<string, KeyKind> = {};
 	const paid: string[] = [];
+	const withCode = new Set<number>();
+	const given: (Gift & { chatId: number })[] = [];
 	return {
 		chats,
 		trades,
@@ -206,6 +264,36 @@ export function memoryStore(): Store & { chats: Map<number, string>; trades: Map
 			if (paid.length >= all || paid.filter((a) => a === address).length >= each) return false;
 			paid.push(address);
 			return true;
+		},
+		async giftOpen(chatId, address) {
+			return given.length < gifts && !given.some((g) => g.chatId === chatId || g.address === address);
+		},
+		async codeGiven(chatId) {
+			withCode.add(chatId);
+		},
+		async hasCode(chatId) {
+			return withCode.has(chatId);
+		},
+		async takeGift(chatId, address) {
+			const had = given.find((g) => g.chatId === chatId);
+			if (had) return { ...had };
+			if (given.some((g) => g.address === address)) return 'used';
+			if (given.length >= gifts) return 'gone';
+			const g = { slot: given.length + 1, chatId, address, paid: false, payment: null };
+			given.push(g);
+			return { ...g };
+		},
+		async keepPayment(slot, p) {
+			const g = given[slot - 1]!;
+			if (g.payment || g.paid) return false;
+			g.payment = p;
+			return true;
+		},
+		async endPayment(slot, digest, ok) {
+			const g = given[slot - 1]!;
+			if (g.payment?.digest !== digest) return;
+			if (ok) g.paid = true;
+			else if (!g.paid) g.payment = null;
 		},
 		async keyKinds(keys) {
 			return Object.fromEntries(keys.filter((k) => kinds[k]).map((k) => [k, kinds[k]!]));

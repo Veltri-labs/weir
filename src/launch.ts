@@ -1,6 +1,6 @@
 // Until launch the front page says only what is coming. Set this to true to open the full site.
 // The wallet pages, the dashboard and /privacy work either way, because the bot links to them.
-export const LAUNCHED = false;
+export const LAUNCHED = true;
 
 /** What browser tabs and link previews say. */
 export const head = LAUNCHED

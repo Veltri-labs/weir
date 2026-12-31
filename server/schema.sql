@@ -48,3 +48,24 @@ create table if not exists wallet_keys (
 	kind text not null check (kind in ('mldsa65', 'classical', 'zklogin', 'passkey', 'multisig')),
 	seen_at timestamptz not null default now()
 );
+
+-- Free test SUI for the first people to try Weir. One row per gift, made by `pnpm gifts`, so there
+-- can never be more than were opened. One per Telegram account and one per wallet, for good.
+-- The signed payment is kept before it is sent: asking again resends the same one, never a second.
+create table if not exists gifts (
+	slot int primary key,
+	chat_id bigint unique,
+	address text unique check (address ~ '^0x[0-9a-f]{64}$'),
+	digest text,
+	bytes text,
+	signature text,
+	paid boolean not null default false,
+	taken_at timestamptz
+);
+
+-- Chats that gave the code from the launch post. Kept apart from the link, because the post's own
+-- link gives the code before the person has connected a wallet.
+create table if not exists gift_codes (
+	chat_id bigint primary key,
+	at timestamptz not null default now()
+);

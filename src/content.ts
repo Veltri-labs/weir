@@ -1,4 +1,4 @@
-import { EXPLORER, PKG } from '../shared/deployment';
+import { EXPLORER, TRADE_PKG } from '../shared/deployment';
 import type { IconName } from './brand/icons';
 
 // Every word on the site. Claims stay true to what exists today: linking, limits and DEEP/SUI
@@ -6,8 +6,8 @@ import type { IconName } from './brand/icons';
 
 // The live bot on Telegram. Every "Open the bot" button goes here.
 export const BOT_URL = 'https://t.me/WeirTradeBot';
-export const BOT_HANDLE = '@WeirTradeBot';
-export const CONTRACT_URL = `${EXPLORER}/object/${PKG}`;
+export const X_URL = 'https://x.com/WeirTradeBot';
+export const CONTRACT_URL = `${EXPLORER}/object/${TRADE_PKG}`;
 
 export const nav = [
 	{ href: '/#how', label: 'How it works' },

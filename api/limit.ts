@@ -32,6 +32,7 @@ export default route({
 		if (action === 'set') {
 			const set = limitEvents(tx).find((e) => sameType(e.coinType, SUI.type) && sameAddress(e.funder, address));
 			if (!set) return fail(400, 'That transaction did not set a limit');
+			await liveStore().reached(check.chatId, 'limit');
 			await showPanel(check.chatId, liveDeps(), `Limit set: Weir may spend up to ${fmt(set.cap, SUI)} on DEEP until ${when(set.expiresAtMs)}.\n${proof}`);
 		} else if (action === 'send') {
 			const gone = tx.sent.map((s) => ({ ...s, token: [SUI, DEEP].find((t) => sameType(t.type, s.coinType)) })).find((s) => s.token);

@@ -28,6 +28,7 @@ export default route({
 		const check = readCode(req.query.code);
 		if (!check.ok) return fail(410, codeProblem(check.why));
 		if (await liveStore().codeUsed(String(req.query.code))) return fail(410, USED);
+		await liveStore().reached(check.chatId, 'page');
 		return { msLeft: msLeft(check.issuedAt) };
 	},
 	POST: async (req: VercelRequest) => {
@@ -45,6 +46,7 @@ export default route({
 		const store = liveStore();
 		if (!(await store.useCode(String(b.code)))) return fail(410, USED);
 		await store.linkChat(check.chatId, address);
+		await store.reached(check.chatId, 'linked');
 		// Only for the status line, so a problem here never stops the link.
 		const keys = await store.rememberKeys({ [signer.key]: signer.kind }).then(() => keyReport(address, liveDeps(), true)).catch(() => null);
 		const next = `${publicUrl()}${limitPath(makeCode(check.chatId))}`;

@@ -641,3 +641,10 @@ test('with no code set the claim is closed to everyone', async () => {
 	process.env.GIFT_CODE = 'TestCode';
 	assert.equal(t.gifts.signed.length, 0);
 });
+
+test('opening the bot is counted once per chat', async () => {
+	const t = setup(async () => bought);
+	await t.say('/start');
+	await t.say('/start claim_x');
+	assert.deepEqual([...t.store.steps], [`${CHAT}:opened`]);
+});

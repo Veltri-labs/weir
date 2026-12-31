@@ -23,7 +23,11 @@ export type TradeRow = {
 export type Payment = { digest: string; bytes: string; signature: string };
 export type Gift = { slot: number; address: string; paid: boolean; payment: Payment | null };
 
+export type Step = 'opened' | 'page' | 'linked' | 'limit';
+
 export interface Store {
+	/** Notes the first time a chat got this far. Only for counting, so it never throws. */
+	reached(chatId: number, step: Step): Promise<void>;
 	linkChat(chatId: number, address: string): Promise<void>;
 	addressOf(chatId: number): Promise<string | null>;
 	/** The message id of the chat's current panel, if it has one. */
@@ -89,6 +93,9 @@ export function postgresStore(url = process.env.DATABASE_URL?.trim()): Store {
 	const sql = neon(url);
 	const q = (text: string, params: unknown[] = []) => sql.query(text, params) as Promise<Row[]>;
 	return {
+		async reached(chatId, step) {
+			await q('insert into steps (chat_id, step) values ($1, $2) on conflict do nothing', [chatId, step]).catch((e) => console.error('step not counted:', e instanceof Error ? e.message : String(e)));
+		},
 		async linkChat(chatId, address) {
 			await q('insert into chats (chat_id, address) values ($1, $2) on conflict (chat_id) do update set address = excluded.address, linked_at = now()', [chatId, address]);
 		},
@@ -197,7 +204,7 @@ export function postgresStore(url = process.env.DATABASE_URL?.trim()): Store {
 
 // === In memory (tests) ===
 
-export function memoryStore(gifts = 0): Store & { chats: Map<number, string>; trades: Map<string, TradeRow> } {
+export function memoryStore(gifts = 0): Store & { steps: Set<string>; chats: Map<number, string>; trades: Map<string, TradeRow> } {
 	const chats = new Map<number, string>();
 	const panels = new Map<number, number>();
 	const codes = new Set<string>();
@@ -207,7 +214,12 @@ export function memoryStore(gifts = 0): Store & { chats: Map<number, string>; tr
 	const paid: string[] = [];
 	const withCode = new Set<number>();
 	const given: (Gift & { chatId: number })[] = [];
+	const steps = new Set<string>();
 	return {
+		steps,
+		async reached(chatId, step) {
+			steps.add(`${chatId}:${step}`);
+		},
 		chats,
 		trades,
 		async linkChat(chatId, address) {

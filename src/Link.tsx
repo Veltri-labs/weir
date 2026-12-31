@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { linkMessage, shortAddress, slushBrowseUrl } from '../shared/link';
 import { linkPage } from './content';
 import { DeadLink, DeadLinkError, EXPIRED, answer, useRunsOut } from './DeadLink';
@@ -23,18 +23,14 @@ export function Link({ code }: { code: string }) {
 	const [waited, setWaited] = useState(false);
 	const [step, setStep] = useState<Step>({ s: 'checking' });
 	const [msLeft, setMsLeft] = useState<number | null>(null);
-	const reported = useRef(false);
 
 	useEffect(() => {
 		const refresh = () => setWallets(signInWallets());
 		const off = onWalletsChange(refresh);
-		// Wallets inject themselves after load; give them a moment before reporting what we see.
+		// Wallets inject themselves after load; give them a moment before saying there are none.
 		const t = setTimeout(() => {
 			refresh();
 			setWaited(true);
-			if (reported.current) return;
-			reported.current = true;
-			post('/api/seen', { code, wallets: signInWallets().map((w) => w.name), ua: navigator.userAgent }).catch(() => {});
 		}, 2000);
 		return () => {
 			off();

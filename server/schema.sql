@@ -69,3 +69,15 @@ create table if not exists gift_codes (
 	chat_id bigint primary key,
 	at timestamptz not null default now()
 );
+
+-- The first time each chat reached each step, so we can see where people stop. Only that it
+-- happened and when: claims, trades and amounts are counted from their own tables.
+create table if not exists steps (
+	chat_id bigint not null,
+	step text not null check (step in ('opened', 'page', 'linked', 'limit')),
+	at timestamptz not null default now(),
+	primary key (chat_id, step)
+);
+-- People who linked before this table existed must have opened the bot and the page, and a trade needs a limit.
+insert into steps (chat_id, step, at) select chat_id, s, linked_at from chats, unnest(array['opened', 'page', 'linked']) s on conflict do nothing;
+insert into steps (chat_id, step, at) select chat_id, 'limit', min(created_at) from trades where status = 'success' group by chat_id on conflict do nothing;

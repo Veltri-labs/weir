@@ -30,6 +30,7 @@
     "@mysten/sui": "2.39.0",
     "@mysten/wallet-standard": "0.21.37",
     "@neondatabase/serverless": "1.2.2",
+    "@vercel/analytics": "2.0.1",
     "pngjs": "^7.0.0",
     "qrcode": "1.5.4",
     "react": "18.3.1",

@@ -44,7 +44,7 @@ export function apiServer(routes: Record<string, Handler>, site?: string): Serve
 			return void (await handler(vreq, vres));
 		}
 		if (!site) return void res.writeHead(404).end();
-		if (u.pathname === '/dashboard') return void res.setHeader('content-type', 'text/html').end(await readFile(join(site, 'dashboard.html')));
+		if (u.pathname === '/dashboard' || u.pathname === '/stats') return void res.setHeader('content-type', 'text/html').end(await readFile(join(site, `${u.pathname.slice(1)}.html`)));
 		// Single-page app: unknown paths get index.html, like the Vercel rewrite.
 		const file = normalize(join(site, u.pathname)).startsWith(site) ? join(site, u.pathname) : join(site, 'index.html');
 		const body = await readFile(extname(file) ? file : join(site, 'index.html')).catch(() => readFile(join(site, 'index.html')));

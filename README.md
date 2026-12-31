@@ -34,6 +34,6 @@ pool wallet with its own key, kept apart from the gas that pays for trades.
 
 ```
 pnpm install
-pnpm test                       # 79 unit tests
+pnpm test                       # 80 unit tests
 cd move/suitg && sui move test  # 65 contract tests
 ```

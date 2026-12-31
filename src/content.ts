@@ -164,6 +164,8 @@ export const privacy = {
 				'Whether your address holds LOFI or a Mystic Yeti on Sui mainnet is looked up when it is needed, and not stored.',
 				'What type of key your wallet signs with, read from its public signatures. Never the key itself.',
 				'Trades you make through the bot: buy or sell, the amount, the result, the time and the transaction ID.',
+				'The first time you open the bot, open the link page, link a wallet and set a limit, so we can see where people get stuck.',
+				'Whether you used a launch code and got free test SUI, with your chat number, your address and the payment.',
 				'The buy and sell amounts you choose for your buttons.',
 				'When Weir pays the gas for you, your address and the time, to keep it within a daily number.',
 				'A scrambled copy of each used link code, so a link can’t be used twice.',
@@ -179,7 +181,7 @@ export const privacy = {
 			h: 'Your dashboard link',
 			p: ['The bot makes a private link to your dashboard that works for 24 hours. Anyone you give it to can see your balances and trades until then. They can’t spend or change anything.'],
 		},
-		{ h: 'This website', p: ['It has no ads, no analytics and no tracking cookies.'] },
+		{ h: 'This website', p: ['It has no ads and no tracking cookies. Vercel counts visits to the front page and this page: the page, where you came from, your country and your kind of device. It is not loaded on the pages where you link, set a limit or send, or on your dashboard.'] },
 	],
 };
 

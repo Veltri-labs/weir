@@ -116,6 +116,7 @@ export async function handleUpdate(u: Update, d: Deps): Promise<void> {
 	const [rawCmd = '', ...args] = text.split(/\s+/);
 	switch (rawCmd.replace(/@\w+$/, '').toLowerCase()) {
 		case '/start':
+			await d.store.reached(id, 'opened');
 			// The website's buttons come back here as t.me/<bot>?start=limit and so on.
 			if (args[0] === 'link') return linkCard(id, d);
 			if (args[0] === 'limit') return limitCard(id, d);

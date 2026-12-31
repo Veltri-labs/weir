@@ -1,5 +1,6 @@
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
+import { countVisit } from './analytics';
 import { Atmosphere } from './Atmosphere';
 import { LAUNCHED } from './launch';
 import { Privacy } from './Privacy';
@@ -17,6 +18,8 @@ const CancelPage = lazy(() => import('./Limit').then((m) => ({ default: m.Cancel
 const [, page, code] = /^\/(link|limit|cancel|send)\/([A-Za-z0-9_-]+)\/?$/.exec(location.pathname) ?? [];
 const Wallet = page === 'link' ? Link : page === 'limit' ? LimitPage : page === 'cancel' ? CancelPage : page === 'send' ? SendPage : null;
 const isPrivacy = /^\/privacy\/?$/.test(location.pathname);
+
+if (!page) countVisit();
 
 createRoot(document.getElementById('root')!).render(
 	<StrictMode>

@@ -10,6 +10,22 @@
 
 > Testnet only. No real money. Not reviewed by an outside security team yet.
 
+## For judges: five minutes
+
+1. **Watch the demo** (3:24): https://youtu.be/cSRfDQHKxpM
+2. **Try the bot:** [@WeirTradeBot](https://t.me/WeirTradeBot). You need a Sui wallet such as Slush, set to testnet.
+   For test SUI, use the [Sui faucet](https://faucet.sui.io), or send `/claim` with our launch code for 10.
+3. **See two real trades on testnet**, the same 0.3 SUI buy from one of our test wallets:
+   [normal fee, 0.0015 SUI](https://suiscan.xyz/testnet/tx/6XRy3z3bay7wxF11iYgtRCqqimtfcSW39wCAPz3PGTT4) and
+   [Lofi fee, 0.00075 SUI](https://suiscan.xyz/testnet/tx/GXxUXg6JLifE6t92YnX8pdVkxXtgAoBYDVKXL6PLtikh).
+   In both, the DEEP went to the buyer's wallet and Weir's address paid the gas.
+4. **Read the contract behind the live bot:**
+   [`trade.move`](https://github.com/Veltri-labs/weir/blob/live/move/suitg/sources/trade.move), and
+   [the tests where we attack it](https://github.com/Veltri-labs/weir/blob/live/move/suitg/tests/market_tests.move#L352).
+
+The running bot is on the [`live`](https://github.com/Veltri-labs/weir/tree/live) branch. This branch, `main`, is
+the sealed machine version we are moving to. It is tested but not live yet.
+
 ## The problem
 
 Most Telegram trading bots hold their users' keys. Break into the bot and you can empty every wallet:
